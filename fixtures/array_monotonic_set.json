@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "task_id": "array_monotonic_set",
+  "chc_digest": "6ad5624a91121c2548a21d7658bdca87af1962ba6cf5e0d503869d8c48d52b23",
+  "candidate_id": "array_monotonic_set-reference",
+  "iteration": 1,
+  "interpretations": [
+    {
+      "predicate_id": "verifier.error",
+      "expression": "(= arg2 (or arg0 arg1))"
+    },
+    {
+      "predicate_id": "main@entry",
+      "expression": "true"
+    },
+    {
+      "predicate_id": "main@bb11.i",
+      "expression": "(and (<= 0 arg0) (<= arg0 arg6) (forall ((k Int)) (=> (and (<= 0 k) (< k arg0) (= (select arg1 (+ arg5 k)) 10)) (= (select arg2 (+ arg3 k)) 20))))"
+    },
+    {
+      "predicate_id": "main@bb32.i",
+      "expression": "(and (<= 0 arg4) (<= arg4 arg5) (forall ((k Int)) (=> (and (<= 0 k) (< k arg5) (= (select arg0 (+ arg3 k)) 10)) (= (select arg1 (+ arg2 k)) 20))))"
+    },
+    {
+      "predicate_id": "main@verifier.error.split",
+      "expression": "false"
+    }
+  ]
+}

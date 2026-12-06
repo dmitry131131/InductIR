@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "task_id": "counter",
+  "chc_digest": "ffaebaba65b5ca281dce8794b4f712a1be61f52c97c979ce8bd7973a8bcf4fe1",
+  "candidate_id": "counter-reference",
+  "iteration": 1,
+  "interpretations": [
+    {
+      "predicate_id": "loop",
+      "expression": "(and (<= 0 arg0) (<= arg0 10))"
+    },
+    {
+      "predicate_id": "error",
+      "expression": "false"
+    }
+  ]
+}
