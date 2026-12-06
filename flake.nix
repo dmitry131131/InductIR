@@ -45,7 +45,7 @@
           rust = pkgs.rust-bin.stable."1.94.1".default.override {
             extensions = [ "rust-src" "rust-analyzer" ];
           };
-          chcTools = [ rust pkgs.z3 ];
+          chcTools = [ rust pkgs.z3 pkgs.git ];
         in {
           chc = pkgs.mkShell { packages = chcTools; };
           default = (pkgs.mkShell.override { stdenv = llvm.stdenv; }) {
