@@ -205,7 +205,7 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
         let response = match provider {
             "anthropic" => json!({
                 "id": "msg_fixture", "type": "message", "model": "fixture-model", "role": "assistant",
-                "content": [{"type": "tool_use", "id": "toolu_fixture", "name": "submit", "input": submission}],
+                "content": [{"type": "tool_use", "id": "toolu_fixture", "name": "final_result", "input": submission}],
                 "stop_reason": "tool_use", "usage": {"input_tokens": 30, "output_tokens": 16}
             }),
             _ => json!({
@@ -213,13 +213,13 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 "choices": [{"finish_reason": "tool_calls", "message": {
                     "role": "assistant", "content": null,
                     "tool_calls": [{"id": "call_fixture", "type": "function", "function": {
-                        "name": "submit", "arguments": submission.to_string()
+                        "name": "final_result", "arguments": submission.to_string()
                     }}]
                 }}]
             }),
         };
 
-        let server = timeout(Duration::from_secs(10), serve_model(listener, response));
+        let server = timeout(Duration::from_secs(10), serve_model(&listener, response));
         let (output, request) = tokio::join!(command.output(), server);
         assert_status(&output.unwrap(), status);
         let (headers, body) = request.unwrap();
@@ -231,8 +231,9 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 assert_eq!(header(&headers, "anthropic-version"), Some("2023-06-01"));
                 assert!(body["max_tokens"].as_u64().unwrap() > 0);
                 assert_eq!(body["tool_choice"]["type"], "any");
-                assert_eq!(body["tools"][0]["name"], "submit");
-                &body["tools"][0]["input_schema"]
+                assert_eq!(body["tools"][0]["name"], "check_lemmas");
+                assert_eq!(body["tools"][1]["name"], "final_result");
+                &body["tools"][1]["input_schema"]
             }
             _ => {
                 assert!(headers.starts_with("POST /proxy/v1/chat/completions HTTP/1.1\r\n"));
@@ -240,8 +241,9 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 let expected = api_key.map(|key| format!("Bearer {key}"));
                 assert_eq!(header(&headers, "authorization"), expected.as_deref());
                 assert_eq!(body["tool_choice"], "required");
-                assert_eq!(body["tools"][0]["function"]["name"], "submit");
-                &body["tools"][0]["function"]["parameters"]
+                assert_eq!(body["tools"][0]["function"]["name"], "check_lemmas");
+                assert_eq!(body["tools"][1]["function"]["name"], "final_result");
+                &body["tools"][1]["function"]["parameters"]
             }
         };
 
@@ -272,6 +274,85 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
 }
 
 #[tokio::test]
+async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
+    let dir = workspace().await;
+
+    let invalid = json!({"lemmas": [{"predicate_id": "loop", "expression": "false"}]});
+
+    let revised = json!({"lemmas": [
+        {"predicate_id": "loop", "expression": "(<= arg0 10)"},
+        {"predicate_id": "error", "expression": "false"}
+    ]});
+
+    let turns = [
+        ("check_lemmas", &invalid),
+        ("check_lemmas", &revised),
+        ("final_result", &revised),
+    ];
+
+    for limit in [1, turns.len()] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+
+        fs::write(
+            dir.path().join("inductir.toml"),
+            format!("[agent]\nprovider = 'openai-compatible'\nbase_url = '{base_url}'\nmodel = 'fixture-model'\nmax_turns = {limit}\n"),
+        )
+        .await
+        .unwrap();
+
+        let server = async {
+            for (index, (name, batch)) in turns.iter().take(limit).enumerate() {
+                let response = json!({
+                    "id": format!("chat-{index}"), "model": "fixture-model",
+                    "choices": [{"finish_reason": "tool_calls", "message": {
+                        "role": "assistant", "tool_calls": [{"id": format!("call-{index}"), "type": "function",
+                            "function": {"name": name, "arguments": batch.to_string()}
+                        }]
+                    }}]
+                });
+
+                let (_, body) = serve_model(&listener, response).await;
+
+                if index > 0 {
+                    let feedback = body["messages"].as_array().unwrap().last().unwrap();
+                    assert_eq!(feedback["role"], "tool");
+                    assert_eq!(feedback["tool_call_id"], format!("call-{}", index - 1));
+
+                    let expected =
+                        ["do not hold for rule (loop 0)", "batch is inductive"][index - 1];
+
+                    assert!(
+                        feedback["content"].to_string().contains(expected),
+                        "{feedback}"
+                    );
+                }
+            }
+        };
+
+        let mut command = cli();
+
+        command
+            .current_dir(dir.path())
+            .args(["verify", "--mode", "hybrid"])
+            .arg(fixture("counter"));
+
+        let (output, served) =
+            tokio::join!(command.output(), timeout(Duration::from_secs(10), server));
+
+        served.unwrap();
+        let output = output.unwrap();
+
+        if limit == 1 {
+            assert_failure(&output, "Agent could not submit lemmas");
+            assert_failure(&output, "turn");
+        } else {
+            assert_status(&output, "SAFE");
+        }
+    }
+}
+
+#[tokio::test]
 async fn hybrid_requires_the_output_tool_call() {
     let dir = workspace().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -296,7 +377,7 @@ async fn hybrid_requires_the_output_tool_call() {
         .args(["verify", "--mode", "hybrid"])
         .arg(fixture("counter"));
 
-    let server = timeout(Duration::from_secs(10), serve_model(listener, response));
+    let server = timeout(Duration::from_secs(10), serve_model(&listener, response));
     let (output, request) = tokio::join!(command.output(), server);
     request.unwrap();
     assert_failure(&output.unwrap(), "Agent could not submit lemmas");
@@ -310,7 +391,7 @@ async fn hybrid_rejects_missing_variables_and_invalid_config_values() {
 
     fs::write(
         &config,
-        "[agent]\nprovider = 'openai'\nbase_url = '$TEST_AGENT_BASE_URL'\nmodel = 'fixture-model'\napi_key = '${TEST_AGENT_KEY}'\n",
+        "[agent]\nprovider = 'openai'\nbase_url = '$TEST_AGENT_BASE_URL'\nmodel = 'fixture-model'\napi_key = '${TEST_AGENT_KEY}'\nmax_turns = 0\n",
     )
     .await
     .unwrap();
@@ -339,9 +420,10 @@ async fn hybrid_rejects_missing_variables_and_invalid_config_values() {
 
     assert_failure(&output, "base_url");
     assert_failure(&output, "api_key");
+    assert_failure(&output, "max_turns");
 }
 
-async fn serve_model(listener: TcpListener, response: Value) -> (String, Value) {
+async fn serve_model(listener: &TcpListener, response: Value) -> (String, Value) {
     let (stream, _) = listener.accept().await.unwrap();
     let mut stream = BufReader::new(stream);
     let mut headers = String::new();

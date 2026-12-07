@@ -819,11 +819,13 @@ dependencies = [
  "anyhow",
  "inductir_config",
  "inductir_protocol",
+ "inductir_verifier",
  "reqwest",
  "rig-agent",
  "rig-core",
  "schemars",
  "serde",
+ "serde_json",
  "tokio",
 ]
 

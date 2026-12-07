@@ -18,6 +18,7 @@ rust-version = "1.94"
 publish = false
 
 [workspace.dependencies]
+inductir_verifier = { path = "crates/verifier" }
 inductir_config = { path = "crates/config" }
 inductir_protocol = { path = "crates/protocol" }
 inductir_seahorn = { path = "crates/seahorn" }

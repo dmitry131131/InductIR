@@ -9,7 +9,7 @@ publish.workspace = true
 tokio = { workspace = true, features = ["fs", "macros", "rt"] }
 inductir_agent = { path = "../agent" }
 inductir_config.workspace = true
-inductir_verifier = { path = "../verifier" }
+inductir_verifier.workspace = true
 inductir_protocol.workspace = true
 inductir_seahorn.workspace = true
 anyhow.workspace = true

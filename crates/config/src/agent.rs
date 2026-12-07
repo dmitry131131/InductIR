@@ -20,6 +20,13 @@ pub struct AgentConfig {
     #[serde(deserialize_with = "expand")]
     #[garde(custom(non_blank))]
     pub model: String,
+    #[serde(default = "default_max_turns")]
+    #[garde(range(min = 1))]
+    pub max_turns: usize,
+}
+
+fn default_max_turns() -> usize {
+    6
 }
 
 impl AgentConfig {

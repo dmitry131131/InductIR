@@ -1,4 +1,5 @@
 [agent]
+max_turns = 6
 provider = "openai-compatible"
 base_url = "http://localhost:11434/v1"
 model = "$INDUCTIR_AGENT_MODEL"

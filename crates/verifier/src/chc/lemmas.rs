@@ -10,12 +10,14 @@ pub(crate) struct LemmaPlan {
     pub prelude: String,
     pub obligations: Vec<String>,
     pub source: String,
+    pub query_premises: Option<Vec<String>>,
 }
 
 impl LemmaPlan {
     pub fn build(problem: &Problem, lemmas: &[Interpretation]) -> Result<Self> {
         let task = problem.task();
         let mut definitions = BTreeMap::new();
+        let mut query_premises = None;
 
         for lemma in lemmas {
             let name = lemma.predicate_id.as_str();
@@ -31,14 +33,17 @@ impl LemmaPlan {
                 .map(|(i, sort)| (format!("arg{i}"), sort.clone()))
                 .collect();
 
-            let parsed = parse(&lemma.expression)?;
+            let parsed =
+                parse(&lemma.expression).with_context(|| format!("Invalid lemma for {name}"))?;
 
             let [body] = parsed.as_slice() else {
                 bail!("Expected one expression for {name}");
             };
 
             ensure!(
-                infer(body, &variables, &Predicates::new())? == "Bool",
+                infer(body, &variables, &Predicates::new())
+                    .with_context(|| format!("Invalid lemma for {name}"))?
+                    == "Bool",
                 "Expected Boolean interpretation for {name}"
             );
 
@@ -49,9 +54,15 @@ impl LemmaPlan {
                 .collect::<Vec<_>>()
                 .join(" ");
 
+            let quantified = contains_forall(body);
+
+            if quantified {
+                query_premises.get_or_insert_with(Vec::new);
+            }
+
             ensure!(
                 definitions
-                    .insert(name, format!("({params}) Bool {body}"))
+                    .insert(name, (format!("({params}) Bool {body}"), quantified))
                     .is_none(),
                 "Duplicate interpretation for {name}"
             );
@@ -62,11 +73,14 @@ impl LemmaPlan {
         let mut guards = String::new();
 
         for (index, (name, signature)) in task.predicates.iter().enumerate() {
-            if let Some(definition) = definitions.get(name.as_str()) {
-                let guard = format!("@inductir.lemma.{index}");
+            if let Some((definition, quantified)) = definitions.get(name.as_str()) {
                 writeln!(prelude, "(define-fun {name} {definition})")?;
-                writeln!(guards, "(define-fun {guard} {definition})")?;
-                names.insert(name.as_str(), guard);
+
+                if !quantified {
+                    let guard = format!("@inductir.lemma.{index}");
+                    writeln!(guards, "(define-fun {guard} {definition})")?;
+                    names.insert(name.as_str(), guard);
+                }
             } else {
                 // Unspecified relations contribute no assumptions to induction.
                 let params = signature
@@ -94,62 +108,117 @@ impl LemmaPlan {
                 source.push_str(&std::mem::take(&mut guards));
             }
 
-            if let ("rule", [rule]) = (op.atom()?, args)
-                && let Some(guarded) = guard_rule(rule, &names)?
-            {
-                // Prove the original rule in the proposed joint interpretation.
-                // Its verified head lemma can then guard the rule without losing
-                // any reachable tuple from the original least fixed point.
-                obligations.push(format!("(not {rule})"));
-                writeln!(source, "(rule {guarded})")?;
-            } else {
-                writeln!(source, "{command}")?;
+            if let ("rule", [rule]) = (op.atom()?, args) {
+                let parts = Rule::parse(rule)?;
+
+                if definitions.contains_key(parts.name) {
+                    obligations.push(rule.to_string());
+                }
+
+                if parts.name == task.query
+                    && let Some(premises) = &mut query_premises
+                {
+                    let premise = parts
+                        .premise
+                        .map_or_else(|| "true".into(), ToString::to_string);
+                    premises.push(parts.with_bindings(premise));
+                }
+
+                if let Some(guard) = names.get(parts.name) {
+                    writeln!(source, "(rule {})", parts.guarded(guard))?;
+                    continue;
+                }
             }
+
+            writeln!(source, "{command}")?;
         }
 
         Ok(Self {
             prelude,
             obligations,
             source,
+            query_premises,
         })
     }
 }
 
-fn guard_rule(rule: &Expr, names: &BTreeMap<&str, String>) -> Result<Option<String>> {
-    if let Ok([op, bindings, inner]) = rule.list()
-        && op.atom()? == "let"
-    {
-        return Ok(guard_rule(inner, names)?.map(|body| format!("(let {bindings} {body})")));
+fn contains_forall(expr: &Expr) -> bool {
+    let Expr::List(items) = expr else {
+        return false;
+    };
+
+    items
+        .first()
+        .is_some_and(|op| op.atom().ok() == Some("forall"))
+        || items.iter().any(contains_forall)
+}
+
+struct Rule<'a> {
+    bindings: Vec<&'a Expr>,
+    premise: Option<&'a Expr>,
+    head: &'a Expr,
+    name: &'a str,
+    args: &'a [Expr],
+}
+
+impl<'a> Rule<'a> {
+    fn parse(mut rule: &'a Expr) -> Result<Self> {
+        let mut bindings = Vec::new();
+
+        while let Ok([op, scope, inner]) = rule.list()
+            && op.atom()? == "let"
+        {
+            bindings.push(scope);
+            rule = inner;
+        }
+
+        let (premise, head) = match rule.list() {
+            Ok([op, premise, head]) if op.atom()? == "=>" => (Some(premise), head),
+            _ => (None, rule),
+        };
+
+        let (name, args) = match head {
+            Expr::Atom(name) => (name.as_str(), &[][..]),
+            Expr::List(items) => {
+                let (name, args) = items.split_first().context("Empty rule head")?;
+                (name.atom()?, args)
+            }
+        };
+
+        Ok(Self {
+            bindings,
+            premise,
+            head,
+            name,
+            args,
+        })
     }
 
-    let (premise, head) = match rule.list() {
-        Ok([op, premise, head]) if op.atom()? == "=>" => (Some(premise), head),
-        _ => (None, rule),
-    };
-
-    let (name, args) = match head {
-        Expr::Atom(name) => (name.as_str(), &[][..]),
-        Expr::List(items) => {
-            let (name, args) = items.split_first().context("Empty rule head")?;
-            (name.atom()?, args)
+    fn with_bindings(&self, mut body: String) -> String {
+        for scope in self.bindings.iter().rev() {
+            body = format!("(let {scope} {body})");
         }
-    };
 
-    let Some(guard_name) = names.get(name) else {
-        return Ok(None);
-    };
+        body
+    }
 
-    let guard = if args.is_empty() {
-        guard_name.clone()
-    } else {
-        let args = args.iter().map(ToString::to_string).collect::<Vec<_>>();
-        format!("({guard_name} {})", args.join(" "))
-    };
+    fn guarded(&self, guard: &str) -> String {
+        let guard = if self.args.is_empty() {
+            guard.to_owned()
+        } else {
+            let args = self
+                .args
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            format!("({guard} {})", args.join(" "))
+        };
 
-    let premise = match premise {
-        Some(body) => format!("(and {body} {guard})"),
-        None => guard,
-    };
+        let premise = match self.premise {
+            Some(body) => format!("(and {body} {guard})"),
+            None => guard,
+        };
 
-    Ok(Some(format!("(=> {premise} {head})")))
+        self.with_bindings(format!("(=> {premise} {})", self.head))
+    }
 }

@@ -4,7 +4,8 @@ use inductir_protocol::{SCHEMA_VERSION, VerificationStatus, VerificationTask};
 use inductir_seahorn::SeaHorn;
 use inductir_verifier::{Problem, Solver};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::fs;
 
 pub async fn run(
@@ -16,10 +17,9 @@ pub async fn run(
     timeout: Duration,
     rlimit: u32,
 ) -> Result<VerificationStatus> {
-    let start = Instant::now();
-    let remaining = || timeout.saturating_sub(start.elapsed());
+    let solver = Arc::new(Solver::new(timeout, rlimit));
 
-    let (problem, llvm_ir) = load(input, raw, sea, agent.is_some(), remaining())
+    let (problem, llvm_ir) = load(input, raw, sea, agent.is_some(), solver.remaining())
         .await
         .with_context(|| format!("Cannot load verification input {}", input.display()))?;
 
@@ -27,15 +27,20 @@ pub async fn run(
         Some(agent) => {
             tracing::info!("Requesting lemmas from the model");
 
+            let problem = Arc::new(problem);
+
             let lemmas = agent
-                .propose(problem.source(), llvm_ir.as_deref(), remaining())
+                .propose_for_problem(
+                    Arc::clone(&problem),
+                    llvm_ir.as_deref(),
+                    Arc::clone(&solver),
+                )
                 .await?;
 
             tracing::info!(count = lemmas.len(), "Received proposed lemmas");
-            let solver = Solver::new(remaining(), rlimit);
             solver.hybrid(&problem, &lemmas, qgen).await
         }
-        None => Solver::new(remaining(), rlimit)
+        None => solver
             .baseline(&problem, qgen)
             .await
             .map(|(status, _)| status),

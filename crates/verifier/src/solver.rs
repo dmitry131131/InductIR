@@ -1,13 +1,12 @@
 use crate::Problem;
 use crate::chc::LemmaPlan;
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use inductir_protocol::{Interpretation, VerificationStatus};
 use inductir_z3::{Answer, Z3};
 use std::time::Duration;
 
 pub struct Solver {
-    pub timeout: Duration,
-    pub rlimit: u32,
+    z3: Z3,
 }
 
 #[derive(Debug)]
@@ -35,7 +34,13 @@ impl SolverAnswer {
 
 impl Solver {
     pub fn new(timeout: Duration, rlimit: u32) -> Self {
-        Self { timeout, rlimit }
+        Self {
+            z3: Z3::new(timeout, rlimit),
+        }
+    }
+
+    pub fn remaining(&self) -> Duration {
+        self.z3.remaining()
     }
 
     pub async fn baseline(
@@ -51,8 +56,7 @@ impl Solver {
 
     pub async fn reachability(&self, problem: &Problem, qgen: bool) -> Result<SolverAnswer> {
         tracing::info!("Running Spacer on the original query");
-        let z3 = Z3::new(self.timeout, self.rlimit);
-        let answer = z3.query(problem.source(), qgen).await?;
+        let answer = self.z3.query(problem.source(), qgen).await?;
         tracing::debug!(?answer, "Spacer finished");
 
         Ok(match answer {
@@ -60,6 +64,11 @@ impl Solver {
             Answer::Unsat => SolverAnswer::Unsat,
             Answer::Unknown(reason) => SolverAnswer::Unknown(reason),
         })
+    }
+
+    pub async fn check_lemmas(&self, problem: &Problem, lemmas: &[Interpretation]) -> Result<()> {
+        verified_plan(&self.z3, problem, lemmas).await?;
+        Ok(())
     }
 
     pub async fn hybrid(
@@ -72,34 +81,33 @@ impl Solver {
             return Ok(self.baseline(problem, qgen).await?.0);
         }
 
-        let z3 = Z3::new(self.timeout, self.rlimit);
-
-        let plan = match LemmaPlan::build(problem, lemmas) {
-            Ok(plan) => plan,
+        let plan = match verified_plan(&self.z3, problem, lemmas).await {
+            Ok(source) => source,
             Err(error) => {
                 tracing::warn!("Rejected proposed lemmas: {error:#}");
                 return Ok(VerificationStatus::Unknown);
             }
         };
 
-        tracing::info!(count = plan.obligations.len(), "Checking lemma obligations");
+        if let Some(premises) = &plan.query_premises {
+            // The verified interpretation overapproximates every reachable tuple.
+            // If no query rule can fire in it, the original query is unreachable.
+            let error_case = format!("(or false {})", premises.join(" "));
 
-        for (index, obligation) in plan.obligations.into_iter().enumerate() {
-            let answer = z3.check(&plan.prelude, &obligation).await;
-            tracing::trace!(obligation = index + 1, ?answer, "Checked lemma obligation");
-
-            if !matches!(answer, Ok(Answer::Unsat)) {
-                tracing::warn!(
-                    obligation = index + 1,
+            match self.z3.check(&plan.prelude, &error_case).await {
+                Ok(Answer::Unsat) => {
+                    tracing::info!("Verified lemmas exclude every rule deriving the query");
+                    return Ok(VerificationStatus::Safe);
+                }
+                answer => tracing::debug!(
                     ?answer,
-                    "Could not prove lemma obligation"
-                );
-                return Ok(VerificationStatus::Unknown);
+                    "Verified lemmas do not establish query unreachability"
+                ),
             }
         }
 
         tracing::info!("Running Spacer with verified lemmas");
-        let answer = z3.query(&plan.source, qgen).await;
+        let answer = self.z3.query(&plan.source, qgen).await;
         tracing::debug!(?answer, "Spacer finished");
 
         Ok(match answer {
@@ -111,4 +119,26 @@ impl Solver {
             _ => VerificationStatus::Unknown,
         })
     }
+}
+
+async fn verified_plan(z3: &Z3, problem: &Problem, lemmas: &[Interpretation]) -> Result<LemmaPlan> {
+    let plan = LemmaPlan::build(problem, lemmas)?;
+    tracing::info!(count = plan.obligations.len(), "Checking lemma obligations");
+
+    for rule in &plan.obligations {
+        let answer = z3
+            .check(&plan.prelude, &format!("(not {rule})"))
+            .await
+            .with_context(|| format!("Cannot check rule {rule}"))?;
+
+        tracing::trace!(%rule, ?answer, "Checked lemma obligation");
+
+        match answer {
+            Answer::Unsat => {}
+            Answer::Sat(()) => bail!("The proposed lemmas do not hold for rule {rule}"),
+            Answer::Unknown(reason) => bail!("Inconclusive check for rule {rule}: {reason}"),
+        }
+    }
+
+    Ok(plan)
 }

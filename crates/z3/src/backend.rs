@@ -11,6 +11,10 @@ impl Z3 {
             budget: Budget::new(timeout, rlimit),
         }
     }
+
+    pub fn remaining(&self) -> Duration {
+        self.budget.remaining()
+    }
 }
 
 #[derive(Debug)]
