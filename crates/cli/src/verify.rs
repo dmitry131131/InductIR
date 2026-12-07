@@ -18,11 +18,14 @@ pub async fn run(
 ) -> Result<VerificationStatus> {
     let start = Instant::now();
     let remaining = || timeout.saturating_sub(start.elapsed());
-    let problem = load(input, raw, sea, remaining()).await?;
+    let (problem, llvm_ir) = load(input, raw, sea, agent.is_some(), remaining()).await?;
 
     match agent {
         Some(agent) => {
-            let lemmas = agent.propose(problem.task(), remaining()).await?;
+            let lemmas = agent
+                .propose(problem.source(), llvm_ir.as_deref(), remaining())
+                .await?;
+
             let solver = Solver::new(remaining(), rlimit);
             solver.hybrid(&problem, &lemmas, qgen).await
         }
@@ -33,14 +36,20 @@ pub async fn run(
     }
 }
 
-async fn load(input: &Path, raw: bool, sea: &SeaHorn, timeout: Duration) -> Result<Problem> {
+async fn load(
+    input: &Path,
+    raw: bool,
+    sea: &SeaHorn,
+    include_llvm_ir: bool,
+    timeout: Duration,
+) -> Result<(Problem, Option<String>)> {
     let metadata = fs::metadata(input)
         .await
         .with_context(|| format!("Cannot open {}", input.display()))?;
 
     if metadata.is_dir() {
         ensure!(!raw, "--raw requires an LLVM bitcode file");
-        return load_prepared(input).await;
+        return Ok((load_prepared(input).await?, None));
     }
 
     ensure!(metadata.is_file(), "Expected an input file");
@@ -50,15 +59,21 @@ async fn load(input: &Path, raw: bool, sea: &SeaHorn, timeout: Duration) -> Resu
         .and_then(|stem| stem.to_str())
         .context("Expected a UTF-8 input name")?;
 
-    let export = match input.extension().and_then(|ext| ext.to_str()) {
-        Some("bc") if raw => sea.export_raw_bitcode(input, timeout).await?,
-        Some("bc") => sea.export_bitcode(input, timeout).await?,
-        Some("smt2") if !raw => return Problem::parse(id, fs::read_to_string(input).await?),
+    let mut export = match input.extension().and_then(|ext| ext.to_str()) {
+        Some("bc") if raw => {
+            sea.export_raw_bitcode(input, include_llvm_ir, timeout)
+                .await?
+        }
+        Some("bc") => sea.export_bitcode(input, include_llvm_ir, timeout).await?,
+        Some("smt2") if !raw => {
+            return Ok((Problem::parse(id, fs::read_to_string(input).await?)?, None));
+        }
         _ => bail!("Expected .bc for --raw, otherwise .bc or fixedpoint .smt2"),
     };
 
+    let llvm_ir = export.llvm_ir.take();
     let (problem, _) = Problem::from_seahorn(id, export)?;
-    Ok(problem)
+    Ok((problem, llvm_ir))
 }
 
 async fn load_prepared(dir: &Path) -> Result<Problem> {

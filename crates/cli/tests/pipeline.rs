@@ -114,8 +114,10 @@ async fn changed_legacy_source_and_unsupported_rules_fail_closed() {
 async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
     let dir = workspace().await;
     let source = dir.path().join("counter.smt2");
-    fs::copy(fixture("counter"), &source).await.unwrap();
+    let smtlib = fs::read_to_string(fixture("counter")).await.unwrap();
+    fs::write(&source, &smtlib).await.unwrap();
     let args = ["verify", "--mode", "hybrid", source.to_str().unwrap()];
+    let expected_prompt = format!("Horn clauses\n\n```smt2\n{}\n```\n", smtlib.trim_end());
 
     let output = cli()
         .current_dir(dir.path())
@@ -220,8 +222,7 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
             .unwrap()["content"];
 
         let text = content.as_str().or_else(|| content[0]["text"].as_str());
-        let task: Value = serde_json::from_str(text.unwrap()).unwrap();
-        assert_eq!(task["predicates"]["loop"], json!(["Int"]));
+        assert_eq!(text, Some(expected_prompt.as_str()));
     }
 
     let mut entries = fs::read_dir(dir.path()).await.unwrap();
@@ -362,6 +363,14 @@ async fn baseline_reports_reachable_error_from_raw_bitcode() {
         "{}",
         String::from_utf8_lossy(&compile.stderr)
     );
+
+    let export = inductir_seahorn::SeaHorn::new("sea")
+        .export_raw_bitcode(&raw, true, Duration::from_secs(10))
+        .await
+        .unwrap();
+
+    assert!(export.llvm_ir.unwrap().contains("@main()"));
+    assert!(export.smtlib.contains("(query main@verifier.error.split)"));
 
     let output = cli()
         .current_dir(dir.path())

@@ -18,6 +18,7 @@ fn validate_bitcode(bytes: &[u8]) -> Result<()> {
 pub struct Export {
     pub original_bitcode: Vec<u8>,
     pub smtlib: String,
+    pub llvm_ir: Option<String>,
     pub log: String,
     pub frontend_command: Vec<String>,
     pub export_command: Vec<String>,
@@ -34,7 +35,12 @@ impl SeaHorn {
         }
     }
 
-    pub async fn export_bitcode(&self, input: &Path, limit: Duration) -> Result<Export> {
+    pub async fn export_bitcode(
+        &self,
+        input: &Path,
+        include_llvm_ir: bool,
+        limit: Duration,
+    ) -> Result<Export> {
         let start = Instant::now();
 
         ensure!(
@@ -43,14 +49,20 @@ impl SeaHorn {
         );
 
         let bytes = fs::read(input).await?;
-        self.export_prepared(bytes, input, limit.saturating_sub(start.elapsed()))
-            .await
+        self.export_prepared(
+            bytes,
+            input,
+            include_llvm_ir,
+            limit.saturating_sub(start.elapsed()),
+        )
+        .await
     }
 
     async fn export_prepared(
         &self,
         bytes: Vec<u8>,
         input_name: &Path,
+        include_llvm_ir: bool,
         limit: Duration,
     ) -> Result<Export> {
         let start = Instant::now();
@@ -58,9 +70,14 @@ impl SeaHorn {
         let dir = spawn_blocking(tempfile::tempdir).await??;
         let snapshot = dir.path().join("input.bc");
         let output = dir.path().join("original.smt2");
+        let ir_path = dir.path().join("input.ll");
         fs::write(&snapshot, &bytes).await?;
         let mut command = Command::new(&self.executable);
         command.arg("horn").arg(&snapshot).arg("-o").arg(&output);
+
+        if include_llvm_ir {
+            command.arg("--oll").arg(&ir_path);
+        }
 
         let result =
             inductir_tool_process::run(&mut command, limit.saturating_sub(start.elapsed()))
@@ -78,7 +95,7 @@ impl SeaHorn {
             .await
             .context("Expected SeaHorn to produce SMT-LIB")?;
 
-        let export_command = vec![
+        let mut export_command = vec![
             self.executable.display().to_string(),
             "horn".into(),
             input_name.display().to_string(),
@@ -86,16 +103,34 @@ impl SeaHorn {
             "original.smt2".into(),
         ];
 
+        let llvm_ir = if include_llvm_ir {
+            export_command.extend(["--oll".into(), "input.ll".into()]);
+
+            Some(
+                fs::read_to_string(ir_path)
+                    .await
+                    .context("Expected SeaHorn to produce LLVM IR")?,
+            )
+        } else {
+            None
+        };
+
         Ok(Export {
             original_bitcode: bytes,
             smtlib: source,
+            llvm_ir,
             log: format!("{}{}", result.stdout, result.stderr),
             frontend_command: Vec::new(),
             export_command,
         })
     }
 
-    pub async fn export_raw_bitcode(&self, input: &Path, limit: Duration) -> Result<Export> {
+    pub async fn export_raw_bitcode(
+        &self,
+        input: &Path,
+        include_llvm_ir: bool,
+        limit: Duration,
+    ) -> Result<Export> {
         let start = Instant::now();
         let raw = fs::read(input).await?;
         validate_bitcode(&raw)?;
@@ -128,6 +163,7 @@ impl SeaHorn {
             .export_prepared(
                 normalized,
                 Path::new("normalized.bc"),
+                include_llvm_ir,
                 limit.saturating_sub(start.elapsed()),
             )
             .await?;

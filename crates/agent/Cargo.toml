@@ -14,5 +14,4 @@ rig-agent = { version = "0.42", default-features = false }
 rig-core = { version = "0.42", default-features = false }
 schemars.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["time"] }
