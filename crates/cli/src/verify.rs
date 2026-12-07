@@ -18,14 +18,20 @@ pub async fn run(
 ) -> Result<VerificationStatus> {
     let start = Instant::now();
     let remaining = || timeout.saturating_sub(start.elapsed());
-    let (problem, llvm_ir) = load(input, raw, sea, agent.is_some(), remaining()).await?;
+
+    let (problem, llvm_ir) = load(input, raw, sea, agent.is_some(), remaining())
+        .await
+        .with_context(|| format!("Cannot load verification input {}", input.display()))?;
 
     match agent {
         Some(agent) => {
+            tracing::info!("Requesting lemmas from the model");
+
             let lemmas = agent
                 .propose(problem.source(), llvm_ir.as_deref(), remaining())
                 .await?;
 
+            tracing::info!(count = lemmas.len(), "Received proposed lemmas");
             let solver = Solver::new(remaining(), rlimit);
             solver.hybrid(&problem, &lemmas, qgen).await
         }
@@ -49,6 +55,7 @@ async fn load(
 
     if metadata.is_dir() {
         ensure!(!raw, "--raw requires an LLVM bitcode file");
+        tracing::debug!("Loading prepared task");
         return Ok((load_prepared(input).await?, None));
     }
 
@@ -61,11 +68,16 @@ async fn load(
 
     let mut export = match input.extension().and_then(|ext| ext.to_str()) {
         Some("bc") if raw => {
+            tracing::info!("Running the SeaHorn frontend and exporting Horn clauses");
             sea.export_raw_bitcode(input, include_llvm_ir, timeout)
                 .await?
         }
-        Some("bc") => sea.export_bitcode(input, include_llvm_ir, timeout).await?,
+        Some("bc") => {
+            tracing::info!("Exporting Horn clauses with SeaHorn");
+            sea.export_bitcode(input, include_llvm_ir, timeout).await?
+        }
         Some("smt2") if !raw => {
+            tracing::debug!("Loading fixedpoint SMT-LIB");
             return Ok((Problem::parse(id, fs::read_to_string(input).await?)?, None));
         }
         _ => bail!("Expected .bc for --raw, otherwise .bc or fixedpoint .smt2"),

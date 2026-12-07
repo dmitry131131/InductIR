@@ -11,6 +11,7 @@ inductir_seahorn.workspace = true
 inductir_z3 = { path = "../z3" }
 inductir_protocol.workspace = true
 sha2 = "0.10"
+tracing.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }

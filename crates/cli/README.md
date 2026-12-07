@@ -15,4 +15,6 @@ Verification writes no task or candidate files. Existing prepared task directori
 
 `verify` prints one line, `SAFE` or `UNKNOWN`. Malformed inputs and tool failures are reported on stderr with a nonzero exit code. Use `--timeout-ms` for the shared time budget and `--qgen` for Spacer's quantifier-generation configuration.
 
+Logs go to stderr. Use `--log-level` or `-l` before or after `verify` to select `error`, `warn` (default), `info`, `debug`, or `trace`. For example, `inductir verify -l info fixtures/counter.smt2` shows verification progress.
+
 For raw bitcode, use `verify --raw example.bc` in the default development shell with SeaHorn and LLVM 14. For bitcode already processed by the SeaHorn frontend, use `verify example.bc`. The smaller `chc` development shell can run the SMT-LIB tests with `INDUCTIR_SHELL=chc direnv exec . cargo test -p inductir_cli --test pipeline`.

@@ -64,6 +64,41 @@ async fn baseline_uses_the_linked_solver_and_reports_a_short_status() {
 }
 
 #[tokio::test]
+async fn log_level_controls_stderr_and_preserves_the_verdict() {
+    let input = fixture("counter");
+
+    for (args, show_info, show_debug) in [
+        (vec!["verify"], false, false),
+        (vec!["--log-level", "info", "verify"], true, false),
+        (vec!["verify", "-l", "debug"], true, true),
+    ] {
+        let output = cli().args(args).arg(&input).output().await.unwrap();
+        assert_status(&output, "SAFE");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr.contains("Running Spacer"), show_info, "{stderr}");
+        assert_eq!(
+            stderr.contains("Verification settings"),
+            show_debug,
+            "{stderr}"
+        );
+    }
+
+    let dir = workspace().await;
+    let missing = dir.path().join("missing.bc");
+
+    let output = cli()
+        .args(["verify", "-l", "error"])
+        .arg(&missing)
+        .output()
+        .await
+        .unwrap();
+
+    assert_failure(&output, "ERROR");
+    assert_failure(&output, "Cannot load verification input");
+    assert_failure(&output, &format!("Cannot open {}", missing.display()));
+}
+
+#[tokio::test]
 async fn verify_replaces_the_intermediate_commands() {
     for subcommand in ["prepare", "check-candidate"] {
         let output = cli().arg(subcommand).output().await.unwrap();

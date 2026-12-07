@@ -13,6 +13,9 @@ use std::time::Duration;
 pub struct Cli {
     #[command(subcommand)]
     command: Action,
+    /// Set the diagnostic log level (error, warn, info, debug, trace).
+    #[arg(short = 'l', long, global = true, default_value = "warn")]
+    pub(crate) log_level: tracing::Level,
     #[arg(long, global = true, default_value = "sea")]
     sea: PathBuf,
     #[arg(long, global = true, default_value_t = 10000, value_parser = clap::value_parser!(u32).range(1..))]
@@ -40,7 +43,7 @@ enum Action {
     },
 }
 
-#[derive(Clone, ValueEnum)]
+#[derive(Clone, Debug, ValueEnum)]
 enum Mode {
     /// Run Spacer on the original CHC.
     Baseline,
@@ -58,9 +61,21 @@ impl Cli {
             input,
         } = self.command;
 
+        tracing::info!(input = %input.display(), ?mode, "Starting verification");
+        tracing::debug!(
+            timeout_ms = self.timeout_ms,
+            rlimit = self.rlimit,
+            qgen,
+            raw,
+            "Verification settings"
+        );
+
         let agent = match mode {
             Mode::Baseline => None,
-            Mode::Hybrid => Some(Agent::new(Config::load(&config)?.agent)?),
+            Mode::Hybrid => {
+                tracing::debug!(path = %config.display(), "Loading agent configuration");
+                Some(Agent::new(Config::load(&config)?.agent)?)
+            }
         };
 
         let sea = SeaHorn::new(self.sea);
@@ -77,6 +92,7 @@ impl Cli {
         )
         .await?;
 
+        tracing::info!(%status, "Verification finished");
         writeln!(io::stdout().lock(), "{status}")?;
 
         Ok(())
