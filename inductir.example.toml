@@ -1,0 +1,5 @@
+[agent]
+provider = "openai-compatible"
+base_url = "http://localhost:11434/v1"
+model = "$INDUCTIR_AGENT_MODEL"
+api_key = "${INDUCTIR_AGENT_API_KEY}"

@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
-mod stub;
+mod agent;
+mod model;
 
-pub use stub::propose;
+pub use agent::Agent;
+pub use inductir_config::{AgentConfig, Provider};

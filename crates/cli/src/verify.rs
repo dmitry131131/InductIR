@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail, ensure};
-use clap::ValueEnum;
+use inductir_agent::Agent;
 use inductir_protocol::{SCHEMA_VERSION, VerificationStatus, VerificationTask};
 use inductir_seahorn::SeaHorn;
 use inductir_verifier::{Problem, Solver};
@@ -7,19 +7,11 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use tokio::fs;
 
-#[derive(Clone, ValueEnum)]
-pub enum Mode {
-    /// Run Spacer on the original CHC.
-    Baseline,
-    /// Use the lemma verification path with the current empty stub.
-    Hybrid,
-}
-
 pub async fn run(
     input: &Path,
     raw: bool,
     sea: &SeaHorn,
-    mode: Mode,
+    agent: Option<&Agent>,
     qgen: bool,
     timeout: Duration,
     rlimit: u32,
@@ -27,17 +19,17 @@ pub async fn run(
     let start = Instant::now();
     let remaining = || timeout.saturating_sub(start.elapsed());
     let problem = load(input, raw, sea, remaining()).await?;
-    let solver = Solver::new(remaining(), rlimit);
 
-    match mode {
-        Mode::Baseline => solver
+    match agent {
+        Some(agent) => {
+            let lemmas = agent.propose(problem.task(), remaining()).await?;
+            let solver = Solver::new(remaining(), rlimit);
+            solver.hybrid(&problem, &lemmas, qgen).await
+        }
+        None => Solver::new(remaining(), rlimit)
             .baseline(&problem, qgen)
             .await
             .map(|(status, _)| status),
-        Mode::Hybrid => {
-            let lemmas = inductir_agent::propose();
-            solver.hybrid(&problem, &lemmas, qgen).await
-        }
     }
 }
 

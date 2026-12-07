@@ -1,8 +1,13 @@
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::time::Duration;
 use tempfile::{TempDir, tempdir};
 use tokio::fs;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpListener;
 use tokio::process::Command;
+use tokio::time::timeout;
 
 fn cli() -> Command {
     Command::new(env!("CARGO_BIN_EXE_inductir"))
@@ -106,43 +111,233 @@ async fn changed_legacy_source_and_unsupported_rules_fail_closed() {
 }
 
 #[tokio::test]
-async fn hybrid_uses_the_stub_without_agent_arguments_or_artifacts() {
+async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
     let dir = workspace().await;
     let source = dir.path().join("counter.smt2");
-    let original = fs::read_to_string(fixture("counter")).await.unwrap();
+    fs::copy(fixture("counter"), &source).await.unwrap();
     let args = ["verify", "--mode", "hybrid", source.to_str().unwrap()];
 
-    for (chc, status) in [
-        (original.clone(), "SAFE"),
-        (original.replace("(> i 10)", "(> i 9)"), "UNKNOWN"),
-    ] {
-        fs::write(&source, chc).await.unwrap();
-
-        let output = cli()
-            .current_dir(dir.path())
-            .env("PATH", "")
-            .args(args)
-            .output()
-            .await
-            .unwrap();
-
-        assert_status(&output, status);
-    }
-
     let output = cli()
+        .current_dir(dir.path())
         .args(args)
-        .args(["--agent", "unused"])
         .output()
         .await
         .unwrap();
-    assert_failure(&output, "unexpected argument '--agent'");
+
+    assert_failure(&output, "Cannot read configuration inductir.toml");
+
+    let key = Some("test-key\"$LITERAL");
+
+    for (provider, api_key, expression, status) in [
+        ("openai", key, "(and (<= 0 arg0) (<= arg0 10))", "SAFE"),
+        ("openai-compatible", None, "(>= arg0 0)", "SAFE"),
+        ("anthropic", key, "false", "UNKNOWN"),
+        ("anthropic", None, "(>= arg0 0)", "SAFE"),
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/proxy/v1/", listener.local_addr().unwrap());
+        let submission = json!({"lemmas": [{"predicate_id": "loop", "expression": expression} ]});
+
+        let mut command = cli();
+
+        command
+            .current_dir(dir.path())
+            .env("PATH", "")
+            .env("TEST_AGENT_BASE_URL", base_url)
+            .env("TEST_AGENT_MODEL", "fixture-model")
+            .args(args);
+
+        let mut config = format!(
+            "[agent]\nprovider = '{provider}'\nbase_url = '${{TEST_AGENT_BASE_URL}}'\nmodel = '$TEST_AGENT_MODEL'\n"
+        );
+
+        if let Some(api_key) = api_key {
+            command.env("TEST_AGENT_KEY", api_key);
+            config.push_str("api_key = '${TEST_AGENT_KEY}'\n");
+        }
+
+        let name = if provider == "openai-compatible" {
+            command.args(["--config", "alternate.toml"]);
+            "alternate.toml"
+        } else {
+            "inductir.toml"
+        };
+
+        fs::write(dir.path().join(name), config).await.unwrap();
+
+        let response = match provider {
+            "anthropic" => json!({
+                "id": "msg_fixture", "type": "message", "model": "fixture-model", "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_fixture", "name": "submit", "input": submission}],
+                "stop_reason": "tool_use", "usage": {"input_tokens": 30, "output_tokens": 16}
+            }),
+            _ => json!({
+                "id": "chatcmpl-fixture", "model": "fixture-model",
+                "choices": [{"finish_reason": "tool_calls", "message": {
+                    "role": "assistant", "content": null,
+                    "tool_calls": [{"id": "call_fixture", "type": "function", "function": {
+                        "name": "submit", "arguments": submission.to_string()
+                    }}]
+                }}]
+            }),
+        };
+
+        let server = timeout(Duration::from_secs(10), serve_model(listener, response));
+        let (output, request) = tokio::join!(command.output(), server);
+        assert_status(&output.unwrap(), status);
+        let (headers, body) = request.unwrap();
+
+        let schema = match provider {
+            "anthropic" => {
+                assert!(headers.starts_with("POST /proxy/v1/messages HTTP/1.1\r\n"));
+                assert_eq!(header(&headers, "x-api-key"), api_key);
+                assert_eq!(header(&headers, "anthropic-version"), Some("2023-06-01"));
+                assert!(body["max_tokens"].as_u64().unwrap() > 0);
+                assert_eq!(body["tool_choice"]["type"], "any");
+                assert_eq!(body["tools"][0]["name"], "submit");
+                &body["tools"][0]["input_schema"]
+            }
+            _ => {
+                assert!(headers.starts_with("POST /proxy/v1/chat/completions HTTP/1.1\r\n"));
+
+                let expected = api_key.map(|key| format!("Bearer {key}"));
+                assert_eq!(header(&headers, "authorization"), expected.as_deref());
+                assert_eq!(body["tool_choice"], "required");
+                assert_eq!(body["tools"][0]["function"]["name"], "submit");
+                &body["tools"][0]["function"]["parameters"]
+            }
+        };
+
+        assert_eq!(schema["properties"]["lemmas"]["type"], "array");
+        assert!(body.get("response_format").is_none());
+        assert_eq!(body["model"], "fixture-model");
+
+        let content = &body["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "user")
+            .unwrap()["content"];
+
+        let text = content.as_str().or_else(|| content[0]["text"].as_str());
+        let task: Value = serde_json::from_str(text.unwrap()).unwrap();
+        assert_eq!(task["predicates"]["loop"], json!(["Int"]));
+    }
 
     let mut entries = fs::read_dir(dir.path()).await.unwrap();
-    assert_eq!(
-        entries.next_entry().await.unwrap().unwrap().file_name(),
-        "counter.smt2"
+    let mut names = Vec::new();
+
+    while let Some(entry) = entries.next_entry().await.unwrap() {
+        names.push(entry.file_name());
+    }
+
+    names.sort();
+    assert_eq!(names, ["alternate.toml", "counter.smt2", "inductir.toml"]);
+}
+
+#[tokio::test]
+async fn hybrid_requires_the_output_tool_call() {
+    let dir = workspace().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+
+    fs::write(
+        dir.path().join("inductir.toml"),
+        format!("[agent]\nprovider = 'openai-compatible'\nbase_url = '{base_url}'\nmodel = 'fixture-model'\n"),
+    )
+    .await
+    .unwrap();
+
+    let response = json!({
+        "id": "chatcmpl-fixture", "model": "fixture-model",
+        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "{\"lemmas\":[]}"}}]
+    });
+
+    let mut command = cli();
+
+    command
+        .current_dir(dir.path())
+        .args(["verify", "--mode", "hybrid"])
+        .arg(fixture("counter"));
+
+    let server = timeout(Duration::from_secs(10), serve_model(listener, response));
+    let (output, request) = tokio::join!(command.output(), server);
+    request.unwrap();
+    assert_failure(&output.unwrap(), "Agent could not submit lemmas");
+}
+
+#[tokio::test]
+async fn hybrid_rejects_missing_variables_and_invalid_config_values() {
+    let dir = workspace().await;
+    let source = fixture("counter");
+    let config = dir.path().join("inductir.toml");
+
+    fs::write(
+        &config,
+        "[agent]\nprovider = 'openai'\nbase_url = '$TEST_AGENT_BASE_URL'\nmodel = 'fixture-model'\napi_key = '${TEST_AGENT_KEY}'\n",
+    )
+    .await
+    .unwrap();
+
+    let mut command = cli();
+
+    command
+        .current_dir(dir.path())
+        .args(["verify", "--mode", "hybrid"])
+        .arg(&source)
+        .env("TEST_AGENT_BASE_URL", "http://localhost/v1")
+        .env_remove("TEST_AGENT_KEY");
+
+    let output = command.output().await.unwrap();
+    assert_failure(
+        &output,
+        "Cannot read environment variable \"TEST_AGENT_KEY\"",
     );
-    assert!(entries.next_entry().await.unwrap().is_none());
+
+    let output = command
+        .env("TEST_AGENT_BASE_URL", "ftp://localhost/v1")
+        .env("TEST_AGENT_KEY", "   ")
+        .output()
+        .await
+        .unwrap();
+
+    assert_failure(&output, "base_url");
+    assert_failure(&output, "api_key");
+}
+
+async fn serve_model(listener: TcpListener, response: Value) -> (String, Value) {
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut stream = BufReader::new(stream);
+    let mut headers = String::new();
+
+    loop {
+        assert_ne!(stream.read_line(&mut headers).await.unwrap(), 0);
+
+        if headers.ends_with("\r\n\r\n") {
+            break;
+        }
+    }
+
+    let length = header(&headers, "content-length").unwrap().parse().unwrap();
+    let mut body = vec![0; length];
+    stream.read_exact(&mut body).await.unwrap();
+
+    let response = response.to_string();
+
+    let reply = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+        response.len()
+    );
+
+    stream.get_mut().write_all(reply.as_bytes()).await.unwrap();
+    (headers, serde_json::from_slice(&body).unwrap())
+}
+
+fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
+    headers.lines().find_map(|line| {
+        let (field, value) = line.split_once(':')?;
+        field.eq_ignore_ascii_case(name).then(|| value.trim())
+    })
 }
 
 #[tokio::test]

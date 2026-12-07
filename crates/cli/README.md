@@ -1,11 +1,15 @@
 # inductir_cli
 
-Run `verify` on fixedpoint SMT-LIB or LLVM bitcode. Baseline runs Spacer on the original query. Hybrid currently gets an empty lemma list from a parameterless stub, so Spacer also runs on the original query.
+Run `verify` on fixedpoint SMT-LIB or LLVM bitcode. Baseline runs Spacer on the original query. Hybrid sends the verification task to a model and checks its proposed lemmas before running Spacer.
 
 ```sh
 cargo run -p inductir_cli -- verify fixtures/counter.smt2
-cargo run -p inductir_cli -- verify --mode hybrid fixtures/counter.smt2
+cargo run -p inductir_cli -- verify --mode hybrid --config inductir.toml fixtures/counter.smt2
 ```
+
+Hybrid mode reads `inductir.toml` from the current directory by default. Use [the example configuration](../../inductir.example.toml) as a starting point. Set `--config` to select another file.
+
+The accepted providers are `openai`, `openai-compatible`, and `anthropic`. Export the variables referenced by the file before running verification. Omit `api_key` for an endpoint that does not require authentication.
 
 Verification writes no task or candidate files. Existing prepared task directories remain readable and their recorded CHC digests are checked.
 

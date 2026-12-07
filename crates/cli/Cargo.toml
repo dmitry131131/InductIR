@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 tokio = { workspace = true, features = ["fs", "macros", "rt"] }
 inductir_agent = { path = "../agent" }
+inductir_config.workspace = true
 inductir_verifier = { path = "../verifier" }
 inductir_protocol.workspace = true
 inductir_seahorn.workspace = true
@@ -17,7 +18,7 @@ clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-tokio = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["io-util", "net", "process", "time"] }
 
 [[bin]]
 name = "inductir"
