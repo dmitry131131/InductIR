@@ -1,9 +1,7 @@
 #![doc = include_str!("../README.md")]
 
-mod baseline;
 mod commands;
-mod output;
-mod prepared;
+mod verify;
 
 use clap::Parser;
 use std::process::ExitCode;
@@ -11,7 +9,7 @@ use std::process::ExitCode;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     if let Err(error) = commands::Cli::parse().run().await {
-        let _ = output::print_error(&error).await;
+        eprintln!("{error:#}");
         return ExitCode::FAILURE;
     }
 

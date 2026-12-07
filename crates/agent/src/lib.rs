@@ -1,5 +1,5 @@
 #![doc = include_str!("../README.md")]
 
-mod replay;
+mod stub;
 
-pub use replay::read_candidate;
+pub use stub::propose;

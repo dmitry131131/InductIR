@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tokio::fs;
@@ -15,6 +16,7 @@ fn validate_bitcode(bytes: &[u8]) -> Result<()> {
 }
 
 pub struct Export {
+    pub original_bitcode: Vec<u8>,
     pub smtlib: String,
     pub log: String,
     pub frontend_command: Vec<String>,
@@ -22,7 +24,7 @@ pub struct Export {
 }
 
 pub struct SeaHorn {
-    pub(crate) executable: PathBuf,
+    executable: PathBuf,
 }
 
 impl SeaHorn {
@@ -32,23 +34,38 @@ impl SeaHorn {
         }
     }
 
-    pub async fn export_bitcode(
+    pub async fn export_bitcode(&self, input: &Path, limit: Duration) -> Result<Export> {
+        let start = Instant::now();
+
+        ensure!(
+            input.extension() == Some(OsStr::new("bc")),
+            "Expected an LLVM bitcode file"
+        );
+
+        let bytes = fs::read(input).await?;
+        self.export_prepared(bytes, input, limit.saturating_sub(start.elapsed()))
+            .await
+    }
+
+    async fn export_prepared(
         &self,
-        bytes: &[u8],
+        bytes: Vec<u8>,
         input_name: &Path,
         limit: Duration,
     ) -> Result<Export> {
-        validate_bitcode(bytes)?;
+        let start = Instant::now();
+        validate_bitcode(&bytes)?;
         let dir = spawn_blocking(tempfile::tempdir).await??;
         let snapshot = dir.path().join("input.bc");
         let output = dir.path().join("original.smt2");
-        fs::write(&snapshot, bytes).await?;
+        fs::write(&snapshot, &bytes).await?;
         let mut command = Command::new(&self.executable);
         command.arg("horn").arg(&snapshot).arg("-o").arg(&output);
 
-        let result = inductir_tool_process::run(&mut command, limit)
-            .await?
-            .context("SeaHorn export timed out")?;
+        let result =
+            inductir_tool_process::run(&mut command, limit.saturating_sub(start.elapsed()))
+                .await?
+                .context("SeaHorn export timed out")?;
 
         ensure!(
             result.success,
@@ -70,6 +87,7 @@ impl SeaHorn {
         ];
 
         Ok(Export {
+            original_bitcode: bytes,
             smtlib: source,
             log: format!("{}{}", result.stdout, result.stderr),
             frontend_command: Vec::new(),
@@ -77,28 +95,26 @@ impl SeaHorn {
         })
     }
 
-    pub async fn export_raw_bitcode(
-        &self,
-        raw: &[u8],
-        saved_input: &Path,
-        limit: Duration,
-    ) -> Result<Export> {
+    pub async fn export_raw_bitcode(&self, input: &Path, limit: Duration) -> Result<Export> {
         let start = Instant::now();
-        validate_bitcode(raw)?;
-        fs::write(saved_input, raw).await?;
+        let raw = fs::read(input).await?;
+        validate_bitcode(&raw)?;
         let dir = spawn_blocking(tempfile::tempdir).await??;
+        let snapshot = dir.path().join("original.bc");
+        fs::write(&snapshot, &raw).await?;
         let normalized = dir.path().join("normalized.bc");
         let mut command = Command::new(&self.executable);
 
         command
             .args(["fe", "-m64", "-O0"])
-            .arg(saved_input)
+            .arg(&snapshot)
             .arg("-o")
             .arg(&normalized);
 
-        let result = inductir_tool_process::run(&mut command, limit)
-            .await?
-            .context("SeaHorn frontend timed out")?;
+        let result =
+            inductir_tool_process::run(&mut command, limit.saturating_sub(start.elapsed()))
+                .await?
+                .context("SeaHorn frontend timed out")?;
 
         ensure!(
             result.success,
@@ -107,13 +123,16 @@ impl SeaHorn {
             result.stdout
         );
 
+        let normalized = fs::read(&normalized).await?;
         let mut export = self
-            .export_bitcode(
-                &fs::read(&normalized).await?,
+            .export_prepared(
+                normalized,
                 Path::new("normalized.bc"),
                 limit.saturating_sub(start.elapsed()),
             )
             .await?;
+
+        export.original_bitcode = raw;
 
         export.frontend_command = vec![
             self.executable.display().to_string(),

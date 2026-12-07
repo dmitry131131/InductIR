@@ -1,11 +1,8 @@
 use crate::Problem;
-use crate::chc::CandidatePlan;
+use crate::chc::LemmaPlan;
 use anyhow::Result;
-use inductir_protocol::{CandidateSet, CheckFeedback, Decision, VerificationStatus};
+use inductir_protocol::{Interpretation, VerificationStatus};
 use inductir_z3::{Answer, Z3};
-use serde::de::{IntoDeserializer, value};
-use serde::{Deserialize, Serialize};
-use std::str::FromStr;
 use std::time::Duration;
 
 pub struct Solver {
@@ -13,24 +10,11 @@ pub struct Solver {
     pub rlimit: u32,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug)]
 pub enum SolverAnswer {
     Sat,
     Unsat,
-    Unknown(#[serde(skip, default = "unknown_reason")] String),
-}
-
-fn unknown_reason() -> String {
-    "Z3 returned unknown".into()
-}
-
-impl FromStr for SolverAnswer {
-    type Err = value::Error;
-
-    fn from_str(token: &str) -> Result<Self, Self::Err> {
-        Self::deserialize(token.into_deserializer())
-    }
+    Unknown(String),
 }
 
 impl SolverAnswer {
@@ -76,55 +60,33 @@ impl Solver {
         })
     }
 
-    pub async fn check(
+    pub async fn hybrid(
         &self,
         problem: &Problem,
-        candidate: &CandidateSet,
-    ) -> Result<CheckFeedback> {
-        let task = problem.task();
-        let z3 = Z3::new(self.timeout, self.rlimit);
-
-        let mut feedback = CheckFeedback {
-            task_id: task.task_id.clone(),
-            candidate_id: candidate.candidate_id.clone(),
-            decision: Decision::Rejected,
-            reason: String::new(),
-            checked: 0,
-            failed: None,
-            model: None,
-        };
-
-        let plan = match CandidatePlan::build(problem, candidate) {
-            Ok(plan) => plan,
-            Err(error) => {
-                feedback.reason = format!("{error:#}");
-                return Ok(feedback);
-            }
-        };
-
-        for check in plan.obligations {
-            let answer = z3.check(&plan.prelude, &check.assertion).await?;
-
-            feedback.checked += 1;
-
-            match answer {
-                Answer::Unsat => continue,
-                Answer::Sat(model) => {
-                    feedback.reason = "Satisfiable proof obligation".into();
-                    feedback.model = model;
-                }
-                Answer::Unknown(reason) => {
-                    feedback.decision = Decision::Inconclusive;
-                    feedback.reason = reason;
-                }
-            }
-
-            feedback.failed = Some(check);
-            return Ok(feedback);
+        lemmas: &[Interpretation],
+        qgen: bool,
+    ) -> Result<VerificationStatus> {
+        if lemmas.is_empty() {
+            return Ok(self.baseline(problem, qgen).await?.0);
         }
 
-        feedback.decision = Decision::Accepted;
-        feedback.reason = "Every original rule and the error query passed".into();
-        Ok(feedback)
+        let z3 = Z3::new(self.timeout, self.rlimit);
+
+        let Ok(plan) = LemmaPlan::build(problem, lemmas) else {
+            return Ok(VerificationStatus::Unknown);
+        };
+
+        for obligation in plan.obligations {
+            let answer = z3.check(&plan.prelude, &obligation).await;
+
+            if !matches!(answer, Ok(Answer::Unsat)) {
+                return Ok(VerificationStatus::Unknown);
+            }
+        }
+
+        Ok(match z3.query(&plan.source, qgen).await {
+            Ok(Answer::Unsat) => VerificationStatus::Safe,
+            _ => VerificationStatus::Unknown,
+        })
     }
 }

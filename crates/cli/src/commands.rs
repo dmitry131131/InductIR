@@ -1,18 +1,13 @@
-use crate::output::{Limits, Report, VerificationResult};
-use crate::{baseline, output, prepared};
-use anyhow::{Context, Result};
-use clap::{Parser, Subcommand, ValueEnum};
-use inductir_protocol::{Decision, VerificationStatus};
-use inductir_verifier::{SeaHorn, Solver};
+use crate::verify::{self, Mode};
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use inductir_seahorn::SeaHorn;
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
-use tokio::fs::File;
 
 #[derive(Parser)]
-#[command(
-    name = "inductir",
-    about = "Verify fixedpoint CHC with Spacer or a saved interpretation"
-)]
+#[command(name = "inductir", about = "Verify fixedpoint CHC or LLVM bitcode")]
 pub struct Cli {
     #[command(subcommand)]
     command: Action,
@@ -26,83 +21,34 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
-    /// Export prepared LLVM bitcode or import an original SMT-LIB fixedpoint task.
-    Prepare {
-        input: PathBuf,
-        /// Run the SeaHorn frontend and retain the original bitcode for concrete replay.
-        #[arg(long)]
-        raw: bool,
-        #[arg(long)]
-        out: PathBuf,
-    },
-    /// Run Spacer on the original CHC.
+    /// Verify a fixedpoint SMT-LIB file, LLVM bitcode, or a previously prepared task.
     Verify {
         #[arg(long, value_enum, default_value_t = Mode::Baseline)]
         mode: Mode,
         /// Enable the Quic3 quantifier-generation configuration.
         #[arg(long)]
         qgen: bool,
-        /// Override the SeaHorn witness and return this i32 from every nd_int() call.
-        #[arg(long, allow_negative_numbers = true)]
-        input: Option<i32>,
-        task: PathBuf,
+        /// Run the SeaHorn frontend on raw LLVM bitcode before Horn export.
+        #[arg(long)]
+        raw: bool,
+        input: PathBuf,
     },
-    /// Check a saved JSON interpretation against every clause and the query.
-    CheckCandidate { task: PathBuf, candidate: PathBuf },
-}
-
-#[derive(Clone, ValueEnum)]
-enum Mode {
-    Baseline,
 }
 
 impl Cli {
     pub async fn run(self) -> Result<()> {
-        let timeout = Duration::from_millis(self.timeout_ms.into());
+        let Action::Verify {
+            mode,
+            qgen,
+            raw,
+            input,
+        } = self.command;
 
         let sea = SeaHorn::new(self.sea);
-        let solver = Solver::new(timeout, self.rlimit);
+        let timeout = Duration::from_millis(self.timeout_ms.into());
+        let status = verify::run(&input, raw, &sea, mode, qgen, timeout, self.rlimit).await?;
+        writeln!(io::stdout().lock(), "{status}")?;
 
-        let result = match self.command {
-            Action::Prepare { input, out, raw } => {
-                return prepared::prepare(&input, &out, &sea, raw, timeout).await;
-            }
-            Action::Verify {
-                mode: Mode::Baseline,
-                qgen,
-                input,
-                task,
-            } => baseline::verify(&solver, &task, qgen, input, &sea).await?,
-            Action::CheckCandidate { task, candidate } => {
-                let (problem, metadata) = prepared::load(&task).await?;
-
-                let file = File::open(&candidate)
-                    .await
-                    .with_context(|| candidate.display().to_string())?;
-
-                let candidate = inductir_agent::read_candidate(file).await?;
-                let feedback = solver.check(&problem, &candidate).await?;
-
-                let status = match feedback.decision {
-                    Decision::Accepted => VerificationStatus::Safe,
-                    Decision::Rejected | Decision::Inconclusive => VerificationStatus::Unknown,
-                };
-
-                VerificationResult::CheckCandidate {
-                    status,
-                    chc_digest: metadata.chc_digest,
-                    feedback,
-                }
-            }
-        };
-
-        output::print(&Report {
-            limits: Limits {
-                timeout_ms: self.timeout_ms,
-                rlimit: self.rlimit,
-            },
-            result,
-        })
-        .await
+        Ok(())
     }
 }

@@ -2,6 +2,7 @@ use super::expression::{Predicates, Variables, infer, sort, symbol};
 use super::sexpr::{Expr, parse};
 use anyhow::{Context, Result, bail, ensure};
 use inductir_protocol::{CheckKind, Clause, SCHEMA_VERSION, VerificationTask};
+use inductir_seahorn::Export;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
@@ -15,6 +16,15 @@ pub struct Problem {
 }
 
 impl Problem {
+    pub fn from_seahorn(id: &str, export: Export) -> Result<(Self, String)> {
+        let mut problem = Self::parse(id, export.smtlib)?;
+        problem.task.input_digest = digest(&export.original_bitcode);
+        problem.task.entry_point = Some("main".into());
+        problem.task.frontend_command = export.frontend_command;
+        problem.task.export_command = export.export_command;
+        Ok((problem, export.log))
+    }
+
     pub fn parse(id: &str, source: String) -> Result<Self> {
         let mut declarations = Variables::new();
         let mut predicates = Predicates::new();

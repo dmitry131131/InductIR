@@ -7,12 +7,10 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-inductir_seahorn = { path = "../seahorn" }
+inductir_seahorn.workspace = true
 inductir_z3 = { path = "../z3" }
 inductir_protocol.workspace = true
-regex.workspace = true
-serde.workspace = true
 sha2 = "0.10"
-tempfile.workspace = true
-inductir_tool_process.workspace = true
-tokio = { workspace = true, features = ["fs", "process", "rt"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

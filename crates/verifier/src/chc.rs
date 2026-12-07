@@ -1,9 +1,7 @@
-mod candidate;
 mod expression;
-mod import;
+mod lemmas;
 mod problem;
 mod sexpr;
 
-pub(crate) use candidate::CandidatePlan;
-pub use import::{SeaHorn, export_bitcode, export_raw_bitcode};
+pub(crate) use lemmas::LemmaPlan;
 pub use problem::{Problem, digest};
