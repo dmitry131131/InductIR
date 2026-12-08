@@ -152,7 +152,7 @@ fn valid(rule: &Dynamic, predicates: &[Z3_func_decl], values: &[Z3_ast]) -> Resu
         SatResult::Unsat => Ok(true),
         SatResult::Sat => Ok(false),
         SatResult::Unknown => bail!(
-            "Inconclusive check for rule {rule}: {:?}",
+            "Inconclusive induction check: {:?}",
             solver.get_reason_unknown()
         ),
     }
@@ -239,7 +239,7 @@ impl Batch {
             }
         }
 
-        for rule in &self.rules.clauses {
+        for (i, rule) in self.rules.clauses.iter().enumerate() {
             let head = declaration(&rule.head);
             let required = if exclude_query {
                 head == target
@@ -249,8 +249,13 @@ impl Batch {
 
             if required {
                 ensure!(
-                    valid(&rule.formula, &predicates, &values)?,
-                    "The proposed lemmas do not hold for rule {}",
+                    valid(&rule.formula, &predicates, &values).with_context(|| format!(
+                        "Checking rule-{}: {}",
+                        i + 1,
+                        rule.formula
+                    ))?,
+                    "The proposed lemmas do not hold for rule-{}: {}",
+                    i + 1,
                     rule.formula
                 );
             }

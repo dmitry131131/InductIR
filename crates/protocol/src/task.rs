@@ -27,6 +27,10 @@ pub struct Clause {
     pub id: String,
     pub expression: String,
     pub kind: CheckKind,
+    #[serde(default)]
+    pub head: String,
+    #[serde(default)]
+    pub premises: Vec<String>,
 }
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize, PartialEq, Eq)]

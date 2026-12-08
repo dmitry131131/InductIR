@@ -1,7 +1,7 @@
 use crate::fixedpoint::Program;
 use anyhow::{Context as _, Result, ensure};
 use inductir_protocol::{CheckKind, Clause, VerificationTask};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::CStr;
 use z3::ast::{Ast, Bool, Dynamic};
 use z3::{AstKind, DeclKind, SortKind};
@@ -64,6 +64,28 @@ impl Relations {
         term.sort_kind() == SortKind::Bool && kind_code(term) == Some(self.uninterpreted)
     }
 
+    fn premise_names(&self, premise: Option<Dynamic>) -> Vec<String> {
+        let mut names = BTreeSet::new();
+        let mut seen = HashSet::new();
+        let mut pending: Vec<_> = premise.into_iter().collect();
+
+        while let Some(term) = pending.pop() {
+            if self.occurrences.get(&term) != Some(&Occurrence::Positive)
+                || !seen.insert(term.clone())
+            {
+                continue;
+            }
+
+            if self.is_relation(&term) {
+                names.insert(term.decl().name());
+            } else {
+                pending.extend(term.children());
+            }
+        }
+
+        names.into_iter().collect()
+    }
+
     fn classify(&mut self, term: &Dynamic) -> Occurrence {
         if let Some(result) = self.occurrences.get(term) {
             return *result;
@@ -106,6 +128,7 @@ impl Relations {
 pub(crate) struct Rule {
     pub formula: Dynamic,
     pub head: Dynamic,
+    premise: Option<Dynamic>,
     kind: CheckKind,
 }
 
@@ -161,12 +184,16 @@ impl Rules {
             }
 
             let mut kind = CheckKind::Initialization;
+            let mut relational_premise = None;
 
             if kind_code(&term) == Some(DeclKind::Implies as u32) {
                 let premise = term.nth_child(0).context("Missing Horn premise")?;
                 kind = match relations.classify(&premise) {
                     Occurrence::Pure => CheckKind::Initialization,
-                    Occurrence::Positive => CheckKind::Consecution,
+                    Occurrence::Positive => {
+                        relational_premise = Some(premise);
+                        CheckKind::Consecution
+                    }
                     Occurrence::Nested => {
                         anyhow::bail!("Expected a positive Horn premise, found {premise}")
                     }
@@ -191,6 +218,7 @@ impl Rules {
             clauses.push(Rule {
                 formula,
                 head: term,
+                premise: relational_premise,
                 kind,
             });
         }
@@ -208,7 +236,6 @@ pub fn describe(source: &str, task: &mut VerificationTask) -> Result<()> {
     let rules = Rules::read(&program, &query)?;
     task.query = query.decl().name();
     task.property = format!("Unreachability of {}", task.query);
-    task.predicates = rules.relations.signatures;
     task.declarations = rules.declarations;
 
     task.clauses = rules
@@ -219,8 +246,11 @@ pub fn describe(source: &str, task: &mut VerificationTask) -> Result<()> {
             id: format!("rule-{}", i + 1),
             expression: rule.formula.to_string(),
             kind: rule.kind,
+            head: rule.head.decl().name(),
+            premises: rules.relations.premise_names(rule.premise),
         })
         .collect();
 
+    task.predicates = rules.relations.signatures;
     Ok(())
 }

@@ -2,6 +2,9 @@
 
 mod agent;
 mod check_lemmas;
+mod context_page;
+mod get_ir;
+mod get_smt;
 mod model;
 
 pub use agent::Agent;

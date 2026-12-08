@@ -819,6 +819,7 @@ dependencies = [
  "anyhow",
  "inductir_config",
  "inductir_protocol",
+ "inductir_seahorn",
  "inductir_verifier",
  "reqwest",
  "rig-agent",

@@ -1,4 +1,6 @@
 use crate::check_lemmas::{CheckLemmas, LemmaBatch};
+use crate::get_ir::GetIr;
+use crate::get_smt::GetSmt;
 use crate::{AgentConfig, Provider, model};
 use anyhow::{Context, Result, ensure};
 use inductir_protocol::Interpretation;
@@ -8,13 +10,13 @@ use rig_agent::agent::{
     OutputMode,
 };
 use rig_core::message::{AssistantContent, ToolChoice};
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 const INSTRUCTIONS: &str = "Prove the fixedpoint query unreachable with Z3 Spacer.
-Read the Horn rules to identify the states that can reach the queried relation. Use any supplied
-LLVM IR to understand control flow and memory updates. Derive invariants for the relations along
-those paths. Every fact must hold at initialization and be preserved by every rule deriving its
+Start with get_smt({}) when there is time for a read and final_result. It returns the rules leading
+to the query. Read more predicates together if needed. When available, use get_ir for specific
+functions whose control flow or memory updates need clarification. Derive invariants for the
+relations along those paths. Every fact must hold at initialization and be preserved by every rule deriving its
 relation. Check these conditions against the Horn clauses, which define the verification problem.
 
 Use the exact declared predicate name and at most one Boolean SMT-LIB expression per predicate.
@@ -73,7 +75,14 @@ impl Agent {
             !solver.remaining().is_zero(),
             "Agent request has no time remaining"
         );
-        let prompt = render_prompt(problem.source(), llvm_ir)?;
+        let smt = GetSmt::new(Arc::clone(&problem));
+        let ir = llvm_ir.and_then(|ir| GetIr::new(ir, problem.task().entry_point.as_deref()));
+        let mut prompt = smt.summary();
+
+        if let Some(ir) = &ir {
+            prompt.push('\n');
+            prompt.push_str(&ir.summary(smt.predicates()));
+        }
 
         let mut builder = AgentBuilder::from_model_handle(self.model.clone())
             .preamble(&format!(
@@ -84,10 +93,15 @@ impl Agent {
                 problem,
                 solver: Arc::clone(&solver),
             })
+            .tool(smt)
             .add_hook(RequireToolCall)
             .tool_choice(ToolChoice::Required)
             .output_schema::<LemmaBatch>()
             .output_mode(OutputMode::Tool);
+
+        if let Some(ir) = ir {
+            builder = builder.tool(ir);
+        }
 
         if self.provider == Provider::Anthropic {
             builder = builder.max_tokens(2048);
@@ -126,22 +140,6 @@ impl AgentHook for RequireToolCall {
             return ModelTurnAction::Continue;
         }
 
-        ModelTurnAction::stop("Expected a check_lemmas or final_result tool call")
+        ModelTurnAction::stop("Expected a tool call")
     }
-}
-
-fn render_prompt(smtlib: &str, llvm_ir: Option<&str>) -> Result<String> {
-    let mut prompt = String::new();
-
-    if let Some(ir) = llvm_ir {
-        writeln!(prompt, "LLVM IR\n\n```llvm\n{}\n```\n", ir.trim_end())?;
-    }
-
-    writeln!(
-        prompt,
-        "Horn clauses\n\n```smt2\n{}\n```",
-        smtlib.trim_end()
-    )?;
-
-    Ok(prompt)
 }

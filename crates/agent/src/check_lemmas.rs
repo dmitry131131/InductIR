@@ -1,3 +1,4 @@
+use crate::context_page::PAGE_BYTES;
 use inductir_protocol::Interpretation;
 use inductir_verifier::{Problem, Solver};
 use rig_agent::tool::{Tool, ToolContext};
@@ -39,7 +40,17 @@ impl Tool for CheckLemmas {
 
         match result {
             Ok(()) => Ok("Verified: the proposed batch is inductive.".into()),
-            Err(error) => Ok(format!("Batch not verified: {error:#}")),
+            Err(error) => {
+                let mut feedback = format!("Batch not verified: {error:#}");
+
+                if feedback.len() > PAGE_BYTES {
+                    feedback.truncate(feedback.floor_char_boundary(PAGE_BYTES));
+                    feedback
+                        .push_str("\nDiagnostic truncated. Read the indicated rule with get_smt.");
+                }
+
+                Ok(feedback)
+            }
         }
     }
 }

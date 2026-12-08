@@ -1,3 +1,4 @@
+use crate::ir::function_name;
 use anyhow::{Context, Result, ensure};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -50,27 +51,6 @@ pub(super) async fn validate_entry(snapshot: &Path, entry: &str, limit: Duration
 
     ensure!(found, "No defined LLVM function named {entry:?}");
     Ok(())
-}
-
-// LLVM prints a single function header line. Quoted type names may also contain '@'.
-fn function_name(header: &str) -> Option<&str> {
-    let mut quoted = false;
-
-    for (index, ch) in header.match_indices(['"', '@']) {
-        if ch == "\"" {
-            quoted = !quoted;
-        } else if !quoted {
-            let name = &header[index + 1..];
-
-            if let Some(inner) = name.strip_prefix('"') {
-                return Some(&name[..inner.find('"')? + 2]);
-            }
-
-            return name.split_once('(').map(|(name, _)| name);
-        }
-    }
-
-    None
 }
 
 fn quoted_name(name: &str) -> String {

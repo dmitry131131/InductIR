@@ -152,7 +152,6 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
     let smtlib = fs::read_to_string(fixture("counter")).await.unwrap();
     fs::write(&source, &smtlib).await.unwrap();
     let args = ["verify", "--mode", "hybrid", source.to_str().unwrap()];
-    let expected_prompt = format!("Horn clauses\n\n```smt2\n{}\n```\n", smtlib.trim_end());
 
     let output = cli()
         .current_dir(dir.path())
@@ -231,9 +230,14 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 assert_eq!(header(&headers, "anthropic-version"), Some("2023-06-01"));
                 assert!(body["max_tokens"].as_u64().unwrap() > 0);
                 assert_eq!(body["tool_choice"]["type"], "any");
-                assert_eq!(body["tools"][0]["name"], "check_lemmas");
-                assert_eq!(body["tools"][1]["name"], "final_result");
-                &body["tools"][1]["input_schema"]
+                assert_eq!(body["tools"].as_array().unwrap().len(), 3);
+                let tools = body["tools"].as_array().unwrap();
+                assert!(tools.iter().any(|tool| tool["name"] == "get_smt"));
+                assert!(tools.iter().any(|tool| tool["name"] == "check_lemmas"));
+                &tools
+                    .iter()
+                    .find(|tool| tool["name"] == "final_result")
+                    .unwrap()["input_schema"]
             }
             _ => {
                 assert!(headers.starts_with("POST /proxy/v1/chat/completions HTTP/1.1\r\n"));
@@ -241,9 +245,22 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 let expected = api_key.map(|key| format!("Bearer {key}"));
                 assert_eq!(header(&headers, "authorization"), expected.as_deref());
                 assert_eq!(body["tool_choice"], "required");
-                assert_eq!(body["tools"][0]["function"]["name"], "check_lemmas");
-                assert_eq!(body["tools"][1]["function"]["name"], "final_result");
-                &body["tools"][1]["function"]["parameters"]
+                let tools = body["tools"].as_array().unwrap();
+                assert_eq!(tools.len(), 3);
+                assert!(
+                    tools
+                        .iter()
+                        .any(|tool| tool["function"]["name"] == "get_smt")
+                );
+                assert!(
+                    tools
+                        .iter()
+                        .any(|tool| tool["function"]["name"] == "check_lemmas")
+                );
+                &tools
+                    .iter()
+                    .find(|tool| tool["function"]["name"] == "final_result")
+                    .unwrap()["function"]["parameters"]
             }
         };
 
@@ -259,7 +276,12 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
             .unwrap()["content"];
 
         let text = content.as_str().or_else(|| content[0]["text"].as_str());
-        assert_eq!(text, Some(expected_prompt.as_str()));
+        let overview = text.unwrap();
+        assert!(overview.contains("Unreachability of error"));
+        assert!(overview.contains("3 rules"));
+        assert!(overview.contains("loop"));
+        assert!(!overview.contains("(loop 0)"));
+        assert!(!overview.contains("LLVM"));
     }
 
     let mut entries = fs::read_dir(dir.path()).await.unwrap();
@@ -284,7 +306,10 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
         {"predicate_id": "error", "expression": "false"}
     ]});
 
+    let read = json!({});
+
     let turns = [
+        ("get_smt", &read),
         ("check_lemmas", &invalid),
         ("check_lemmas", &revised),
         ("final_result", &revised),
@@ -303,15 +328,7 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
 
         let server = async {
             for (index, (name, batch)) in turns.iter().take(limit).enumerate() {
-                let response = json!({
-                    "id": format!("chat-{index}"), "model": "fixture-model",
-                    "choices": [{"finish_reason": "tool_calls", "message": {
-                        "role": "assistant", "tool_calls": [{"id": format!("call-{index}"), "type": "function",
-                            "function": {"name": name, "arguments": batch.to_string()}
-                        }]
-                    }}]
-                });
-
+                let response = tool_call(index, name, batch);
                 let (_, body) = serve_model(&listener, response).await;
 
                 if index > 0 {
@@ -319,13 +336,25 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
                     assert_eq!(feedback["role"], "tool");
                     assert_eq!(feedback["tool_call_id"], format!("call-{}", index - 1));
 
-                    let expected =
-                        ["do not hold for rule (loop 0)", "batch is inductive"][index - 1];
+                    let expected: &[&str] = match index {
+                        1 => &[
+                            "rule-1",
+                            "rule-2",
+                            "rule-3",
+                            "(loop 0)",
+                            "loop(Int)",
+                            "End of selection.",
+                        ],
+                        2 => &["rule-1", "(loop 0)"],
+                        _ => &["batch is inductive"],
+                    };
 
-                    assert!(
-                        feedback["content"].to_string().contains(expected),
-                        "{feedback}"
-                    );
+                    for fragment in expected {
+                        assert!(
+                            feedback["content"].to_string().contains(fragment),
+                            "{feedback}"
+                        );
+                    }
                 }
             }
         };
@@ -421,6 +450,85 @@ async fn hybrid_rejects_missing_variables_and_invalid_config_values() {
     assert_failure(&output, "base_url");
     assert_failure(&output, "api_key");
     assert_failure(&output, "max_turns");
+}
+
+fn tool_call(index: usize, name: &str, arguments: &Value) -> Value {
+    json!({
+        "id": format!("chat-{index}"), "model": "fixture-model",
+        "choices": [{"finish_reason": "tool_calls", "message": {
+            "role": "assistant", "tool_calls": [{"id": format!("call-{index}"), "type": "function",
+                "function": {"name": name, "arguments": arguments.to_string()}
+            }]
+        }}]
+    })
+}
+
+#[tokio::test]
+#[ignore = "requires the default development shell with SeaHorn and LLVM 14"]
+async fn hybrid_reads_counter_bitcode_through_separate_tools() {
+    let dir = workspace().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+
+    fs::write(
+        dir.path().join("inductir.toml"),
+        format!("[agent]\nprovider = 'openai-compatible'\nbase_url = 'http://{address}/v1'\nmodel = 'fixture-model'\n"),
+    )
+    .await
+    .unwrap();
+
+    let server = async {
+        let turns = [
+            ("get_smt", json!({})),
+            ("get_ir", json!({"functions": ["main"]})),
+            ("final_result", json!({"lemmas": []})),
+        ];
+
+        for (index, (name, args)) in turns.iter().enumerate() {
+            let (_, body) = serve_model(&listener, tool_call(index, name, args)).await;
+            let messages = body["messages"].as_array().unwrap();
+            let content = messages.last().unwrap()["content"].to_string();
+
+            match index {
+                0 => {
+                    assert!(content.contains("main"));
+                    assert!(content.contains("4 rules"));
+                    assert!(!content.contains("define "));
+                    assert!(!content.contains("(rule "));
+                    assert!(
+                        body["tools"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|tool| tool["function"]["name"] == "get_ir")
+                    );
+                }
+                1 => {
+                    assert!(content.contains("rule-8"));
+                    assert!(content.contains("rule-5"));
+                    assert!(!content.contains("rule-1 "));
+                    assert!(content.contains("End of selection."));
+                }
+                _ => {
+                    assert!(content.contains("define "));
+                    assert!(content.contains("@main("));
+                    assert!(!content.contains("declare "));
+                }
+            }
+        }
+    };
+
+    let bitcode = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/counter/counter.bc");
+    let mut command = cli();
+
+    command
+        .current_dir(dir.path())
+        .args(["verify", "--mode", "hybrid"])
+        .arg(bitcode);
+
+    let (output, served) = tokio::join!(command.output(), timeout(Duration::from_secs(10), server));
+    served.unwrap();
+    assert_status(&output.unwrap(), "SAFE");
 }
 
 async fn serve_model(listener: &TcpListener, response: Value) -> (String, Value) {
