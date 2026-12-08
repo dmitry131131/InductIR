@@ -5,7 +5,7 @@ use crate::run_solver::{FinishUnknown, RunSolver};
 use crate::{AgentConfig, Provider, model};
 use anyhow::{Context, Result, bail};
 use inductir_protocol::VerificationStatus;
-use inductir_verifier::{Problem, Solver};
+use inductir_verifier::{Problem, QueryRun, Solver};
 use rig_agent::agent::{
     AgentBuilder, AgentHook, HookContext, ModelHandle, ModelTurnAction, ModelTurnFinished,
     ToolResultAction, ToolResultEvent,
@@ -29,9 +29,9 @@ array and arg1 is the length of its initialized zero prefix, express that fact a
 (forall ((i Int)) (=> (and (<= 0 i) (< i arg1)) (= (select arg0 i) 0))).
 Use only predicate arguments and locally bound variables.
 
-Use run_solver with the complete candidate batch to prove the original query. An empty batch
+Use run_solver with the complete candidate batch to prove the pending queries together. An empty batch
 runs Spacer on the original problem. Omitted predicates are unconstrained during induction,
-so include mutually supporting lemmas together. Each call checks only its supplied batch.
+so include mutually supporting lemmas together. Each call checks its supplied batch and retains all previously proved queries.
 You can use check_lemmas to check induction separately. SAFE from run_solver ends verification.
 After UNKNOWN, use the diagnostic to revise the batch and run the solver again. If you cannot
 make further progress, call finish_unknown with a specific reason.";
@@ -76,6 +76,21 @@ impl Agent {
         solver: Arc<Solver>,
         qgen: bool,
     ) -> Result<(VerificationStatus, String)> {
+        let (status, reason, _) = self
+            .verify_with_counts(problem, llvm_ir, solver, qgen)
+            .await?;
+
+        Ok((status, reason))
+    }
+
+    pub async fn verify_with_counts(
+        &self,
+        problem: Arc<Problem>,
+        llvm_ir: Option<&str>,
+        solver: Arc<Solver>,
+        qgen: bool,
+    ) -> Result<(VerificationStatus, String, (usize, usize))> {
+        let queries = Arc::new(QueryRun::new(problem.source())?);
         let smt = GetSmt::new(Arc::clone(&problem));
         let ir = llvm_ir.and_then(|ir| GetIr::new(ir, problem.task().entry_point.as_deref()));
         let mut prompt = smt.summary();
@@ -100,7 +115,7 @@ impl Agent {
             .tool(RunSolver {
                 qgen,
                 turns_left: Arc::clone(&turns_left),
-                problem,
+                queries: Arc::clone(&queries),
                 solver: Arc::clone(&solver),
             })
             .tool(FinishUnknown)
@@ -125,18 +140,31 @@ impl Agent {
 
         let result = tokio::time::timeout(solver.remaining(), run).await;
 
+        let counts = queries.counts();
+
+        if counts.0 == counts.1 {
+            return Ok((
+                VerificationStatus::Safe,
+                "All queries proved unreachable".into(),
+                counts,
+            ));
+        }
+
         if let Some(result) = verdict.get() {
-            return Ok(result.clone());
+            let (status, reason) = result;
+            return Ok((*status, reason.clone(), counts));
         }
 
         match result {
             Err(_) => Ok((
                 VerificationStatus::Unknown,
                 "Wall-clock budget exhausted".into(),
+                counts,
             )),
             Ok(Err(PromptError::MaxTurnsError { max_turns, .. })) => Ok((
                 VerificationStatus::Unknown,
                 format!("Model turn limit reached ({max_turns})"),
+                counts,
             )),
             Ok(Err(error)) => Err(error).context("Agent verification failed"),
             Ok(Ok(_)) => bail!("Agent finished without a verification verdict"),

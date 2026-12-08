@@ -91,7 +91,7 @@ impl Cli {
         let sea = SeaHorn::new(self.sea).with_frontend(entry, checks);
         let timeout = Duration::from_millis(self.timeout_ms.into());
 
-        let status = verify::run(
+        let (status, (proved, total)) = verify::run(
             &input,
             raw,
             &sea,
@@ -103,6 +103,7 @@ impl Cli {
         .await?;
 
         tracing::info!(%status, "Verification finished");
+        writeln!(io::stderr().lock(), "Proved queries: {proved}/{total}")?;
         writeln!(io::stdout().lock(), "{status}")?;
 
         Ok(())

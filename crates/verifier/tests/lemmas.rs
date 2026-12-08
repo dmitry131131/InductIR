@@ -207,22 +207,18 @@ async fn native_sorts_and_quoted_symbols_keep_argument_positions() {
 }
 
 #[tokio::test]
-async fn baseline_requires_one_query_and_preserves_spacer_errors() {
+async fn baseline_requires_a_query_and_preserves_spacer_errors() {
     let solver = Solver::new(Duration::from_secs(3), 0);
+    let source = COUNTER.replace("(query error)", "");
 
-    for source in [
-        COUNTER.replace("(query error)", ""),
-        format!("{COUNTER}\n(query error)"),
-    ] {
-        assert!(
-            solver
-                .baseline(source, false)
-                .await
-                .unwrap_err()
-                .to_string()
-                .contains("exactly one")
-        );
-    }
+    assert!(
+        solver
+            .baseline(source, false)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("at least one")
+    );
 
     let negative = COUNTER.replace("(loop i) (> i 10)", "(let ((p (loop i))) (not p)) (> i 10)");
     assert!(Problem::parse("negative", negative).is_err());

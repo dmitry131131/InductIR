@@ -1,11 +1,14 @@
 use crate::fixedpoint::{Program, vector};
 use crate::horn::{Rules, body, declaration};
-use crate::{Answer, Z3, native};
+use crate::queries::targets;
+use crate::{Answer, QueryRun, Z3, native};
 use anyhow::{Context as _, Result, bail, ensure};
 use inductir_protocol::Interpretation;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::ptr;
+use std::sync::Arc;
+use std::time::Duration;
 use z3::ast::{Ast, Bool, Dynamic, forall_const};
 use z3::{AstKind, SatResult, Solver};
 use z3_sys::*;
@@ -160,7 +163,7 @@ fn valid(rule: &Dynamic, predicates: &[Z3_func_decl], values: &[Z3_ast]) -> Resu
 
 struct Batch {
     program: Program,
-    query: Dynamic,
+    queries: Vec<Dynamic>,
     rules: Rules,
     definitions: Vec<Definition>,
 }
@@ -190,13 +193,14 @@ impl Batch {
 
         let (program, queries) = Program::parse(&extended)?;
         ensure!(
-            queries.len() == 1 + lemmas.len(),
-            "Expected one original fixedpoint query"
+            queries.len() > lemmas.len(),
+            "Expected an original fixedpoint query"
         );
-        let query = &queries[0];
-        let rules = Rules::read(&program, query)?;
+        let (original, candidates) = queries.split_at(queries.len() - lemmas.len());
+        let rules = Rules::read(&program, original)?;
+        let queries = targets(&program, original)?;
 
-        let definitions = queries[1..]
+        let definitions = candidates
             .iter()
             .zip(lemmas)
             .map(|(relation, lemma)| {
@@ -207,14 +211,14 @@ impl Batch {
 
         Ok(Self {
             program,
-            query: query.clone(),
+            queries,
             rules,
             definitions,
         })
     }
 
-    fn check(&self, exclude_query: bool) -> Result<()> {
-        let target = declaration(&self.query);
+    fn check(&self, exclude: Option<&Dynamic>) -> Result<()> {
+        let target = exclude.map(declaration);
         let empty = Bool::from_bool(false);
 
         let mut predicates: Vec<_> = self
@@ -230,7 +234,7 @@ impl Batch {
 
         // For a safety certificate, interpret the query as empty. Shrinking a
         // positive premise preserves the induction checks on the other heads.
-        if exclude_query {
+        if let Some(target) = target {
             if let Some(i) = predicates.iter().position(|d| *d == target) {
                 values[i] = empty.get_z3_ast();
             } else {
@@ -241,7 +245,7 @@ impl Batch {
 
         for (i, rule) in self.rules.clauses.iter().enumerate() {
             let head = declaration(&rule.head);
-            let required = if exclude_query {
+            let required = if let Some(target) = target {
                 head == target
             } else {
                 predicates.contains(&head)
@@ -264,10 +268,13 @@ impl Batch {
         Ok(())
     }
 
-    fn solve(self, qgen: bool) -> Result<Answer<()>> {
-        if self.definitions.iter().any(|d| d.quantified) && self.check(true).is_ok() {
-            return Ok(Answer::Unsat);
-        }
+    fn solve(
+        &self,
+        run: &QueryRun,
+        qgen: bool,
+        budget: crate::budget::Budget,
+    ) -> Result<Answer<()>> {
+        let quantified = self.definitions.iter().any(|d| d.quantified);
 
         self.program.configure(qgen, true)?;
 
@@ -278,13 +285,27 @@ impl Batch {
             }
         }
 
-        self.program.query(&self.query)
+        run.check_pending(&self.queries, budget, |query, timeout| {
+            if quantified && self.check(Some(query)).is_ok() {
+                return Ok(Answer::Unsat);
+            }
+
+            self.program.set_timeout(timeout)?;
+            self.program.query(query)
+        })
     }
 }
 
 impl Z3 {
     pub async fn check_lemmas(&self, source: &str, lemmas: &[Interpretation]) -> Result<()> {
-        self.with_verified(source, lemmas, |_| Ok(())).await
+        let source = source.to_owned();
+        let lemmas = lemmas.to_vec();
+
+        native::run(self.budget, move || {
+            Batch::load(&source, &lemmas)?.check(None)
+        })
+        .await?
+        .context("Wall-clock budget exhausted")
     }
 
     pub async fn query_with_lemmas(
@@ -293,25 +314,39 @@ impl Z3 {
         lemmas: &[Interpretation],
         qgen: bool,
     ) -> Result<Answer<()>> {
-        self.with_verified(source, lemmas, move |batch| batch.solve(qgen))
+        let run = Arc::new(QueryRun::new(source)?);
+        self.query_pending(run, lemmas, qgen, self.remaining())
             .await
     }
 
-    async fn with_verified<T: Send + Sync + 'static>(
+    pub async fn query_pending(
         &self,
-        source: &str,
+        run: Arc<QueryRun>,
         lemmas: &[Interpretation],
-        finish: impl FnOnce(Batch) -> Result<T> + Send + Sync + 'static,
-    ) -> Result<T> {
-        let source = source.to_owned();
+        qgen: bool,
+        limit: Duration,
+    ) -> Result<Answer<()>> {
+        let budget = self.budget.limited(limit);
         let lemmas = lemmas.to_vec();
 
-        native::run(self.budget, move || {
-            let batch = Batch::load(&source, &lemmas)?;
-            batch.check(false)?;
-            finish(batch)
+        let answer = native::run(budget, move || {
+            if lemmas.is_empty() {
+                let (program, original) = Program::parse(&run.source)?;
+                let queries = targets(&program, &original)?;
+                program.configure(qgen, false)?;
+
+                return run.check_pending(&queries, budget, |query, timeout| {
+                    program.set_timeout(timeout)?;
+                    program.query(query)
+                });
+            }
+
+            let batch = Batch::load(&run.source, &lemmas)?;
+            batch.check(None)?;
+            batch.solve(&run, qgen, budget)
         })
-        .await?
-        .context("Wall-clock budget exhausted")
+        .await?;
+
+        Ok(answer.unwrap_or_else(|| Answer::Unknown("Wall-clock budget exhausted".into())))
     }
 }

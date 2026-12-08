@@ -94,7 +94,11 @@ impl SeaHorn {
         let ir_path = dir.path().join("input.ll");
         fs::write(&snapshot, &bytes).await?;
         let mut command = Command::new(&self.executable);
-        command.arg("horn").arg(&snapshot).arg("-o").arg(&output);
+        command
+            .args(["horn", "--step=small"])
+            .arg(&snapshot)
+            .arg("-o")
+            .arg(&output);
 
         if include_llvm_ir {
             command.arg("--oll").arg(&ir_path);
@@ -119,6 +123,7 @@ impl SeaHorn {
         let mut export_command = vec![
             self.executable.display().to_string(),
             "horn".into(),
+            "--step=small".into(),
             input_name.display().to_string(),
             "-o".into(),
             "original.smt2".into(),

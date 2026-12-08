@@ -1,6 +1,6 @@
 # inductir_cli
 
-Run `verify` on fixedpoint SMT-LIB or LLVM bitcode. Baseline runs Spacer on the original query. In hybrid mode the model can run the solver and revise its lemmas after an inconclusive attempt. A proof ends verification immediately.
+Run `verify` on fixedpoint SMT-LIB or LLVM bitcode. Baseline runs Spacer on the original query. In hybrid mode the model can run the solver and revise its lemmas after an inconclusive attempt. Verification ends with `SAFE` when every query has been proved.
 
 ```sh
 cargo run -p inductir_cli -- verify fixtures/counter.smt2
@@ -13,7 +13,9 @@ The accepted providers are `openai`, `openai-compatible`, and `anthropic`. Expor
 
 Verification writes no task or candidate files. Existing prepared task directories remain readable and their recorded CHC digests are checked.
 
-`verify` prints one line, `SAFE` or `UNKNOWN`. Malformed inputs and tool failures are reported on stderr with a nonzero exit code. Use `--timeout-ms` for the shared time budget and `--qgen` for Spacer's quantifier-generation configuration.
+`verify` prints one line, `SAFE` or `UNKNOWN`. It also prints `Proved queries: N/M` on stderr. Both modes count distinct fixedpoint queries. For a single error query that merges unconditional edges from distinct zero-argument predicates, each incoming predicate is a target. Both modes follow unconditional forwarding blocks to find the merge. Other single queries count as one target. Bitcode uses one SeaHorn small-step export per verification. The count measures CHC targets and can differ from the number of source assertions.
+
+Malformed inputs and tool failures are reported on stderr with a nonzero exit code. Use `--timeout-ms` for the shared time budget and `--qgen` for Spacer's quantifier-generation configuration.
 
 Logs go to stderr. In hybrid mode the info log includes the reason for the final verdict. Use `--log-level` or `-l` before or after `verify` to select `error`, `warn` (default), `info`, `debug`, or `trace`. For example, `inductir verify -l info fixtures/counter.smt2` shows verification progress.
 

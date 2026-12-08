@@ -38,8 +38,12 @@ impl GetSmt {
                 .push(index);
         }
 
-        let mut pending = VecDeque::from([task.query.as_str()]);
-        let mut seen = HashSet::from([task.query.as_str()]);
+        let mut pending = task
+            .queries
+            .iter()
+            .map(String::as_str)
+            .collect::<VecDeque<_>>();
+        let mut seen = pending.iter().copied().collect::<HashSet<_>>();
         let mut query_rules = Vec::new();
         let mut predicates = Vec::new();
 

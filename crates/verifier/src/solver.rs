@@ -1,7 +1,8 @@
-use crate::Problem;
+use crate::{Problem, QueryRun};
 use anyhow::Result;
 use inductir_protocol::{Interpretation, VerificationStatus};
 use inductir_z3::{Answer, Z3};
+use std::sync::Arc;
 use std::time::Duration;
 
 pub struct Solver {
@@ -90,25 +91,30 @@ impl Solver {
         lemmas: &[Interpretation],
         qgen: bool,
     ) -> Result<(VerificationStatus, String)> {
-        if lemmas.is_empty() {
-            return self.baseline(problem, qgen).await;
-        }
+        let run = Arc::new(QueryRun::new(problem.source())?);
+        self.run_queries(run, lemmas, qgen, self.remaining()).await
+    }
 
-        let answer = self
-            .z3
-            .query_with_lemmas(problem.source(), lemmas, qgen)
-            .await;
-
-        tracing::debug!(?answer, "Hybrid verification finished");
+    pub async fn run_queries(
+        &self,
+        run: Arc<QueryRun>,
+        lemmas: &[Interpretation],
+        qgen: bool,
+        limit: Duration,
+    ) -> Result<(VerificationStatus, String)> {
+        tracing::info!("Running Spacer on pending queries");
+        let answer = self.z3.query_pending(run, lemmas, qgen, limit).await;
 
         let answer = match answer {
             Ok(answer) => SolverAnswer::from(answer),
+            Err(error) if lemmas.is_empty() => return Err(error),
             Err(error) => {
                 tracing::warn!("Lemma verification failed: {error:#}");
                 SolverAnswer::Unknown(format!("{error:#}"))
             }
         };
 
+        tracing::debug!(?answer, "Spacer finished");
         Ok(answer.reachability_verdict())
     }
 }

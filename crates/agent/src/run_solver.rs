@@ -1,17 +1,16 @@
 use crate::check_lemmas::LemmaBatch;
 use crate::context_page::bounded_diagnostic;
 use inductir_protocol::VerificationStatus;
-use inductir_verifier::{Problem, Solver};
+use inductir_verifier::{QueryRun, Solver};
 use rig_agent::tool::{Tool, ToolContext};
 use schemars::{JsonSchema, schema_for};
 use serde::Deserialize;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tokio::time::timeout;
 
 pub(crate) struct RunSolver {
-    pub problem: Arc<Problem>,
+    pub queries: Arc<QueryRun>,
     pub solver: Arc<Solver>,
     pub qgen: bool,
     pub turns_left: Arc<AtomicUsize>,
@@ -24,7 +23,7 @@ impl Tool for RunSolver {
     type Error = Infallible;
 
     fn description(&self) -> String {
-        "Verify the original query with this complete lemma batch. An empty batch runs baseline. SAFE ends verification. UNKNOWN returns the reason for another attempt.".into()
+        "Check all pending queries with this complete lemma batch. Proof counts accumulate across calls. An empty batch runs baseline. SAFE ends verification. UNKNOWN returns the reason for another attempt.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -43,22 +42,26 @@ impl Tool for RunSolver {
 
         let attempt = self
             .solver
-            .hybrid_verdict(&self.problem, &batch.lemmas, self.qgen);
+            .run_queries(Arc::clone(&self.queries), &batch.lemmas, self.qgen, budget)
+            .await;
 
-        let reason = match timeout(budget, attempt).await {
-            Ok(Ok((VerificationStatus::Safe, reason))) => {
-                ctx.insert_result((VerificationStatus::Safe, reason));
-                return Ok("SAFE".into());
-            }
-            Ok(Ok((_, reason))) => reason,
-            Ok(Err(error)) => format!("{error:#}"),
-            Err(_) => "Solver attempt timed out".into(),
+        let (proved, total) = self.queries.counts();
+        let progress = format!("Proved queries: {proved}/{total}");
+
+        if proved == total {
+            ctx.insert_result((VerificationStatus::Safe, progress.clone()));
+            return Ok(format!("SAFE. {progress}"));
+        }
+
+        let reason = match attempt {
+            Ok((_, reason)) => reason,
+            Err(error) => format!("{error:#}"),
         };
 
         let feedback = bounded_diagnostic(format!("UNKNOWN: {reason}"));
 
         Ok(format!(
-            "{feedback}\nRemaining: {turns_left} model turns, {} ms.",
+            "{feedback}\n{progress}\nRemaining: {turns_left} model turns, {} ms.",
             self.solver.remaining().as_millis()
         ))
     }

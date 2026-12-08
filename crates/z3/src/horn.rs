@@ -30,7 +30,7 @@ unsafe extern "C" {
     fn decl_kind_code(ctx: Z3_context, decl: Z3_func_decl) -> std::ffi::c_uint;
 }
 
-fn kind_code(term: &Dynamic) -> Option<u32> {
+pub(crate) fn kind_code(term: &Dynamic) -> Option<u32> {
     (term.kind() == AstKind::App)
         .then(|| unsafe { decl_kind_code(term.get_ctx().get_z3_context(), declaration(term)) })
 }
@@ -139,16 +139,18 @@ pub(crate) struct Rules {
 }
 
 impl Rules {
-    pub fn read(program: &Program, query: &Dynamic) -> Result<Self> {
+    pub fn read(program: &Program, queries: &[Dynamic]) -> Result<Self> {
         let mut relations = Relations::new();
         ensure!(
-            relations.is_relation(query),
+            queries.iter().all(|q| relations.is_relation(q)),
             "Expected a query on a relation"
         );
         let mut clauses = Vec::new();
         let mut declarations = BTreeMap::new();
 
-        relations.classify(query);
+        for query in queries {
+            relations.classify(query);
+        }
 
         for formula in program.rules()? {
             let mut term = formula.clone();
@@ -211,7 +213,7 @@ impl Rules {
                 "Relation inside Horn conclusion argument"
             );
 
-            if declaration(&term) == declaration(query) {
+            if queries.iter().any(|q| declaration(&term) == declaration(q)) {
                 kind = CheckKind::Safety;
             }
 
@@ -232,10 +234,15 @@ impl Rules {
 }
 
 pub fn describe(source: &str, task: &mut VerificationTask) -> Result<()> {
-    let (program, query) = Program::original(source)?;
-    let rules = Rules::read(&program, &query)?;
-    task.query = query.decl().name();
-    task.property = format!("Unreachability of {}", task.query);
+    let (program, queries) = Program::parse(source)?;
+    ensure!(
+        !queries.is_empty(),
+        "Expected at least one fixedpoint query"
+    );
+    let rules = Rules::read(&program, &queries)?;
+    task.queries = queries.iter().map(|q| q.decl().name()).collect();
+    task.query = task.queries[0].clone();
+    task.property = format!("Unreachability of {}", task.queries.join(", "));
     task.declarations = rules.declarations;
 
     task.clauses = rules

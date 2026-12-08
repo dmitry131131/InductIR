@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use inductir_agent::Agent;
 use inductir_protocol::{SCHEMA_VERSION, VerificationStatus, VerificationTask};
 use inductir_seahorn::{Export, SeaHorn};
-use inductir_verifier::{Problem, Solver, digest};
+use inductir_verifier::{Problem, QueryRun, Solver, digest};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +16,7 @@ pub async fn run(
     qgen: bool,
     timeout: Duration,
     rlimit: u32,
-) -> Result<VerificationStatus> {
+) -> Result<(VerificationStatus, (usize, usize))> {
     let solver = Arc::new(Solver::new(timeout, rlimit));
 
     let (id, loaded) = load(input, raw, sea, agent.is_some(), solver.remaining())
@@ -27,17 +27,22 @@ pub async fn run(
         Some(agent) => {
             let (problem, llvm_ir) = loaded.into_problem(&id)?;
 
-            let (status, reason) = agent
-                .verify_for_problem(Arc::new(problem), llvm_ir.as_deref(), solver, qgen)
+            let (status, reason, counts) = agent
+                .verify_with_counts(Arc::new(problem), llvm_ir.as_deref(), solver, qgen)
                 .await?;
 
             tracing::info!(%status, %reason, "Agent verification finished");
-            Ok(status)
+            Ok((status, counts))
         }
-        None => solver
-            .baseline(loaded.source(), qgen)
-            .await
-            .map(|(status, _)| status),
+        None => {
+            let queries = Arc::new(QueryRun::new(loaded.source())?);
+
+            let (status, _) = solver
+                .run_queries(Arc::clone(&queries), &[], qgen, solver.remaining())
+                .await?;
+
+            Ok((status, queries.counts()))
+        }
     }
 }
 

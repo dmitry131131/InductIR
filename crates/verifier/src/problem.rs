@@ -40,6 +40,7 @@ impl Problem {
             predicates: Default::default(),
             clauses: Vec::new(),
             query: String::new(),
+            queries: Vec::new(),
         };
 
         inductir_z3::describe(&source, &mut task)?;

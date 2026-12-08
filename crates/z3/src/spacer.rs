@@ -1,18 +1,10 @@
-use crate::fixedpoint::Program;
-use crate::{Answer, Z3, native};
+use crate::{Answer, QueryRun, Z3};
 use anyhow::Result;
+use std::sync::Arc;
 
 impl Z3 {
     pub async fn query(&self, source: &str, qgen: bool) -> Result<Answer<()>> {
-        let source = source.to_owned();
-
-        let answer = native::run(self.budget, move || {
-            let (program, query) = Program::original(&source)?;
-            program.configure(qgen, false)?;
-            program.query(&query)
-        })
-        .await?;
-
-        Ok(answer.unwrap_or_else(|| Answer::Unknown("Wall-clock budget exhausted".into())))
+        let run = Arc::new(QueryRun::new(source)?);
+        self.query_pending(run, &[], qgen, self.remaining()).await
     }
 }

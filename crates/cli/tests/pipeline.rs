@@ -406,9 +406,16 @@ async fn hybrid_returns_reachability_feedback_and_accepts_finish_unknown() {
     let source = dir.path().join("reachable.smt2");
     let original = fs::read_to_string(fixture("counter")).await.unwrap();
 
-    fs::write(&source, original.replace("(> i 10)", "(> i 9)"))
-        .await
-        .unwrap();
+    let multiple = original.replace("(> i 10)", "(> i 9)").replace(
+        "(query error)",
+        "(declare-rel safe ()) (query error) (query safe) (query safe)",
+    );
+
+    fs::write(&source, multiple).await.unwrap();
+
+    let baseline = cli().arg("verify").arg(&source).output().await.unwrap();
+    assert_status(&baseline, "UNKNOWN");
+    assert!(String::from_utf8_lossy(&baseline.stderr).contains("Proved queries: 1/2"));
 
     let reason = "The counter reaches the error bound in the CHC.";
 
@@ -417,6 +424,10 @@ async fn hybrid_returns_reachability_feedback_and_accepts_finish_unknown() {
         (
             "run_solver",
             json!({"lemmas": [{"predicate_id": "loop", "expression": "(>= arg0 0)"}]}),
+        ),
+        (
+            "run_solver",
+            json!({"lemmas": [{"predicate_id": "loop", "expression": "false"}]}),
         ),
         ("finish_unknown", json!({"reason": " "})),
         ("finish_unknown", json!({"reason": reason})),
@@ -429,11 +440,18 @@ async fn hybrid_returns_reachability_feedback_and_accepts_finish_unknown() {
             let feedback = messages.last().unwrap()["content"].to_string();
 
             match index {
-                1 | 2 => assert!(
-                    feedback.contains("UNKNOWN: Error reachable in CHC"),
-                    "{feedback}"
-                ),
-                3 => assert!(feedback.contains("Supply a reason"), "{feedback}"),
+                1 | 2 => {
+                    assert!(
+                        feedback.contains("UNKNOWN: Error reachable in CHC"),
+                        "{feedback}"
+                    );
+                    assert!(feedback.contains("Proved queries: 1/2"), "{feedback}");
+                }
+                3 => {
+                    assert!(feedback.contains("rule-1"), "{feedback}");
+                    assert!(feedback.contains("Proved queries: 1/2"), "{feedback}");
+                }
+                4 => assert!(feedback.contains("Supply a reason"), "{feedback}"),
                 _ => {}
             }
         }
@@ -450,6 +468,7 @@ async fn hybrid_returns_reachability_feedback_and_accepts_finish_unknown() {
     served.unwrap();
     let output = output.unwrap();
     assert_status(&output, "UNKNOWN");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Proved queries: 1/2"));
     assert!(String::from_utf8_lossy(&output.stderr).contains(reason));
 }
 
@@ -598,7 +617,10 @@ async fn hybrid_reads_counter_bitcode_through_separate_tools() {
             match index {
                 0 => {
                     assert!(content.contains("main"));
-                    assert!(content.contains("4 rules"));
+                    assert!(
+                        content.contains("8 rules in the query dependency graph"),
+                        "{content}"
+                    );
                     assert!(!content.contains("define "));
                     assert!(!content.contains("(rule "));
                     assert!(
@@ -610,7 +632,7 @@ async fn hybrid_reads_counter_bitcode_through_separate_tools() {
                     );
                 }
                 1 => {
-                    assert!(content.contains("rule-8"));
+                    assert!(content.contains("rule-12"));
                     assert!(content.contains("rule-5"));
                     assert!(!content.contains("rule-1 "));
                     assert!(content.contains("End of selection."));
@@ -731,6 +753,7 @@ async fn null_check_verifies_only_the_selected_library_function() {
         &source,
         "extern int external(int);\n\
          int guarded(volatile int *p) { return p ? external(*p) : 0; }\n\
+         int pair(volatile int *p, volatile int *q) { return p ? *p + *q : 0; }\n\
          int unchecked(volatile int *p) { return *p; }\n\
          struct S { int first; int field; };\n\
          int guarded_field(struct S *p) { return p ? p->field : 0; }\n\
@@ -759,6 +782,7 @@ async fn null_check_verifies_only_the_selected_library_function() {
     for (entry, status) in [
         ("guarded", "SAFE"),
         ("unchecked", "UNKNOWN"),
+        ("pair", "UNKNOWN"),
         ("guarded_field", "SAFE"),
         ("unchecked_field", "UNKNOWN"),
         ("selected_store", "UNKNOWN"),
@@ -774,6 +798,10 @@ async fn null_check_verifies_only_the_selected_library_function() {
         assert_status(&output, status);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("null dereference checks"), "{stderr}");
+
+        if entry == "pair" {
+            assert!(stderr.contains("Proved queries: 1/2"), "{stderr}");
+        }
 
         if status == "UNKNOWN" {
             assert!(stderr.contains("answer=Sat"), "{stderr}");

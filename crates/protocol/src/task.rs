@@ -15,6 +15,8 @@ pub struct VerificationTask {
     pub predicates: BTreeMap<String, Vec<String>>,
     pub clauses: Vec<Clause>,
     pub query: String,
+    #[serde(default)]
+    pub queries: Vec<String>,
     pub export_command: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub frontend_command: Vec<String>,

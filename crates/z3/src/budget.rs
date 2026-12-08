@@ -16,6 +16,10 @@ impl Budget {
         }
     }
 
+    pub(crate) fn limited(self, limit: Duration) -> Self {
+        Self::new(self.remaining().min(limit), self.rlimit)
+    }
+
     pub(crate) fn remaining(self) -> Duration {
         self.timeout.saturating_sub(self.start.elapsed())
     }

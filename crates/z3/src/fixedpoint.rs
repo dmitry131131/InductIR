@@ -73,12 +73,6 @@ impl Program {
         Ok((program, queries))
     }
 
-    pub(crate) fn original(source: &str) -> Result<(Self, Dynamic)> {
-        let (program, mut queries) = Self::parse(source)?;
-        ensure!(queries.len() == 1, "Expected exactly one fixedpoint query");
-        Ok((program, queries.pop().unwrap()))
-    }
-
     pub(crate) fn rules(&self) -> Result<Vec<Dynamic>> {
         vector(&self.ctx, unsafe {
             Z3_fixedpoint_get_rules(self.ctx.get_z3_context(), self.fp)
@@ -109,6 +103,22 @@ impl Program {
                 }
             }
 
+            Z3_fixedpoint_set_params(c, self.fp, params);
+            let result = checked(c);
+            Z3_params_dec_ref(c, params);
+            result
+        }
+    }
+
+    pub(crate) fn set_timeout(&self, timeout: std::time::Duration) -> Result<()> {
+        let c = self.ctx.get_z3_context();
+
+        unsafe {
+            let params = Z3_mk_params(c).unwrap();
+            Z3_params_inc_ref(c, params);
+            let symbol = Z3_mk_string_symbol(c, c"timeout".as_ptr()).unwrap();
+            let millis = timeout.as_millis().clamp(1, u32::MAX.into()) as u32;
+            Z3_params_set_uint(c, params, symbol, millis);
             Z3_fixedpoint_set_params(c, self.fp, params);
             let result = checked(c);
             Z3_params_dec_ref(c, params);
