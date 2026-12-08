@@ -872,6 +872,7 @@ name = "inductir_seahorn"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "clap",
  "inductir_tool_process",
  "tempfile",
  "tokio",
@@ -904,6 +905,7 @@ name = "inductir_z3"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "inductir_protocol",
  "tokio",
  "z3",
  "z3-sys",

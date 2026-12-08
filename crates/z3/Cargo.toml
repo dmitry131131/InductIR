@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+inductir_protocol.workspace = true
 anyhow.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 z3 = "0.25"

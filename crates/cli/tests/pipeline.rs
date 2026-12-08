@@ -132,11 +132,11 @@ async fn changed_legacy_source_and_unsupported_rules_fail_closed() {
     for (modified, diagnostic) in [
         (
             original.replace("(query error)", "(assert false)\n(query error)"),
-            "Unsupported SMT command",
+            "Background assertions",
         ),
         (
             original.replace("(loop i) (> i 10)", "(let ((p (loop i))) (not p)) (> i 10)"),
-            "Relational premise under unsupported operator",
+            "negative predicate",
         ),
     ] {
         fs::write(&source, modified).await.unwrap();
@@ -504,4 +504,176 @@ async fn baseline_reports_reachable_error_from_raw_bitcode() {
         "counter.bc"
     );
     assert!(entries.next_entry().await.unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires the default development shell with SeaHorn and LLVM 14"]
+async fn null_check_verifies_only_the_selected_library_function() {
+    let dir = workspace().await;
+    let source = dir.path().join("library.c");
+    let bitcode = dir.path().join("library.bc");
+
+    fs::write(
+        &source,
+        "extern int external(int);\n\
+         int guarded(volatile int *p) { return p ? external(*p) : 0; }\n\
+         int unchecked(volatile int *p) { return *p; }\n",
+    )
+    .await
+    .unwrap();
+
+    let compiled = Command::new("clang")
+        .args(["-O1", "-Xclang", "-disable-llvm-passes", "-emit-llvm", "-c"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&bitcode)
+        .output()
+        .await
+        .unwrap();
+
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+
+    for (entry, status) in [("guarded", "SAFE"), ("unchecked", "UNKNOWN")] {
+        let output = cli()
+            .args(["verify", "--null-check", "--entry", entry, "-l", "debug"])
+            .arg(&bitcode)
+            .output()
+            .await
+            .unwrap();
+
+        assert_status(&output, status);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("null dereference checks"), "{stderr}");
+
+        if entry == "unchecked" {
+            assert!(stderr.contains("answer=Sat"), "{stderr}");
+        }
+    }
+
+    for entry in ["missing", "external"] {
+        let output = cli()
+            .args(["verify", "--entry", entry])
+            .arg(&bitcode)
+            .output()
+            .await
+            .unwrap();
+
+        assert_failure(&output, "No defined LLVM function");
+    }
+
+    let checks = inductir_seahorn::Checks {
+        null_check: true,
+        ..Default::default()
+    };
+
+    let export = inductir_seahorn::SeaHorn::new("sea")
+        .with_frontend(Some("guarded".into()), checks)
+        .export_raw_bitcode(&bitcode, true, Duration::from_secs(10))
+        .await
+        .unwrap();
+
+    assert!(export.llvm_ir.as_deref().unwrap().contains("@main"));
+    let (problem, _) = inductir_verifier::Problem::from_seahorn("library", export).unwrap();
+    let task = problem.task();
+    assert_eq!(task.entry_point.as_deref(), Some("guarded"));
+    assert!(
+        task.frontend_command
+            .iter()
+            .any(|arg| arg == "--entry=guarded")
+    );
+    assert_eq!(task.additional_frontend_commands[0][1], "ndc-inst");
+
+    let with_main =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/counter/counter.bc");
+
+    let output = cli()
+        .args(["verify", "--entry", "guarded", "--null-check"])
+        .arg(with_main)
+        .output()
+        .await
+        .unwrap();
+
+    assert_failure(&output, "already contains main");
+}
+
+#[tokio::test]
+#[ignore = "requires the default development shell with SeaHorn and LLVM 14"]
+async fn bounds_check_verifies_array_reads_and_writes() {
+    let dir = workspace().await;
+    let source = dir.path().join("array.c");
+    let bitcode = dir.path().join("array.bc");
+
+    fs::write(
+        &source,
+        r#"static volatile int values[4];
+           int guarded(int i) { return i >= 0 && i < 4 ? values[i] : 0; }
+           int missing_lower_bound(int i) { return i < 4 ? values[i] : 0; }
+           void missing_upper_bound(int i) { if (i >= 0) values[i] = 1; }"#,
+    )
+    .await
+    .unwrap();
+
+    let compiled = Command::new("clang")
+        .args(["-O1", "-Xclang", "-disable-llvm-passes", "-emit-llvm", "-c"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&bitcode)
+        .output()
+        .await
+        .unwrap();
+
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+
+    for (entry, flags, status) in [
+        ("guarded", vec!["--bounds-check"], "SAFE"),
+        ("missing_lower_bound", vec!["--bounds-check"], "UNKNOWN"),
+        ("missing_upper_bound", vec!["--bounds-check"], "UNKNOWN"),
+        (
+            "missing_upper_bound",
+            vec!["--null-check", "--bounds-check"],
+            "UNKNOWN",
+        ),
+    ] {
+        let output = cli()
+            .args(["verify", "--entry", entry, "-l", "debug"])
+            .args(flags)
+            .arg(&bitcode)
+            .output()
+            .await
+            .unwrap();
+
+        assert_status(&output, status);
+
+        if status == "UNKNOWN" {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains("answer=Sat"), "{stderr}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn frontend_options_require_bitcode() {
+    for flags in [
+        vec!["--entry", "main"],
+        vec!["--null-check"],
+        vec!["--bounds-check"],
+    ] {
+        let output = cli()
+            .arg("verify")
+            .args(flags)
+            .arg(fixture("counter"))
+            .output()
+            .await
+            .unwrap();
+
+        assert_failure(&output, "require a .bc file");
+    }
 }

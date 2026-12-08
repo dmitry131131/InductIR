@@ -1,3 +1,5 @@
+use crate::Checks;
+use crate::entry::validate_entry;
 use anyhow::{Context, Result, ensure};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -21,18 +23,30 @@ pub struct Export {
     pub llvm_ir: Option<String>,
     pub log: String,
     pub frontend_command: Vec<String>,
+    pub additional_frontend_commands: Vec<Vec<String>>,
+    pub entry_point: String,
     pub export_command: Vec<String>,
 }
 
 pub struct SeaHorn {
     executable: PathBuf,
+    entry: Option<String>,
+    checks: Checks,
 }
 
 impl SeaHorn {
     pub fn new(executable: impl Into<PathBuf>) -> Self {
         Self {
             executable: executable.into(),
+            entry: None,
+            checks: Checks::default(),
         }
+    }
+
+    pub fn with_frontend(mut self, entry: Option<String>, checks: Checks) -> Self {
+        self.entry = entry;
+        self.checks = checks;
+        self
     }
 
     pub async fn export_bitcode(
@@ -46,6 +60,11 @@ impl SeaHorn {
         ensure!(
             input.extension() == Some(OsStr::new("bc")),
             "Expected an LLVM bitcode file"
+        );
+
+        ensure!(
+            self.entry.is_none() && !self.checks.any_enabled(),
+            "Entry selection and memory instrumentation require raw bitcode"
         );
 
         let bytes = fs::read(input).await?;
@@ -121,6 +140,8 @@ impl SeaHorn {
             llvm_ir,
             log: format!("{}{}", result.stdout, result.stderr),
             frontend_command: Vec::new(),
+            additional_frontend_commands: Vec::new(),
+            entry_point: "main".into(),
             export_command,
         })
     }
@@ -137,50 +158,93 @@ impl SeaHorn {
         let dir = spawn_blocking(tempfile::tempdir).await??;
         let snapshot = dir.path().join("original.bc");
         fs::write(&snapshot, &raw).await?;
-        let normalized = dir.path().join("normalized.bc");
-        let mut command = Command::new(&self.executable);
+        let remaining = || limit.saturating_sub(start.elapsed());
 
-        command
-            .args(["fe", "-m64", "-O0"])
-            .arg(&snapshot)
-            .arg("-o")
-            .arg(&normalized);
+        if let Some(entry) = &self.entry {
+            validate_entry(&snapshot, entry, remaining()).await?;
+        }
 
-        let result =
-            inductir_tool_process::run(&mut command, limit.saturating_sub(start.elapsed()))
+        let sea = self.executable.as_path();
+        let seapp = sea.with_file_name("seapp");
+        let mut stages: Vec<(&Path, &[&str], &str)> = Vec::new();
+
+        // Instrument before preprocessing can remove out-of-bounds accesses.
+        if self.checks.bounds_check {
+            stages.push((
+                &seapp,
+                &[
+                    "--fat-bnd-check",
+                    "--horn-bnd-chk-slots=false",
+                    "--horn-bnd-chk-vac=false",
+                ],
+                "bounds.bc",
+            ));
+        }
+
+        if self.checks.null_check {
+            stages.extend_from_slice(&[
+                (sea, &["pp"], "preprocessed.bc"),
+                (sea, &["ndc-inst"], "instrumented.bc"),
+                (sea, &["ms"], "mixed.bc"),
+                (sea, &["opt", "-O0"], "normalized.bc"),
+            ]);
+        } else {
+            stages.push((sea, &["fe", "-m64", "-O0"], "normalized.bc"));
+        }
+
+        let mut commands = Vec::new();
+        let mut log = String::new();
+        let mut source = "original.bc";
+
+        for (executable, flags, output) in stages {
+            let stage = flags[0];
+            let mut args: Vec<_> = flags.iter().map(|s| s.to_string()).collect();
+
+            if matches!(stage, "fe" | "pp")
+                && let Some(entry) = &self.entry
+            {
+                args.push(format!("--entry={entry}"));
+            }
+
+            let mut command = Command::new(executable);
+            command.args(&args);
+            command
+                .arg(dir.path().join(source))
+                .arg("-o")
+                .arg(dir.path().join(output));
+
+            let result = inductir_tool_process::run(&mut command, remaining())
                 .await?
-                .context("SeaHorn frontend timed out")?;
+                .with_context(|| format!("SeaHorn {stage} timed out"))?;
 
-        ensure!(
-            result.success,
-            "SeaHorn frontend failed: {} {}",
-            result.stderr,
-            result.stdout
-        );
+            ensure!(
+                result.success,
+                "SeaHorn {stage} failed: {} {}",
+                result.stderr,
+                result.stdout
+            );
 
-        let normalized = fs::read(&normalized).await?;
+            log.push_str(&result.stdout);
+            log.push_str(&result.stderr);
+            args.extend([source.into(), "-o".into(), output.into()]);
+            args.insert(0, executable.display().to_string());
+            commands.push(args);
+            source = output;
+        }
+
+        let normalized = fs::read(dir.path().join(source)).await?;
+
         let mut export = self
-            .export_prepared(
-                normalized,
-                Path::new("normalized.bc"),
-                include_llvm_ir,
-                limit.saturating_sub(start.elapsed()),
-            )
+            .export_prepared(normalized, Path::new(source), include_llvm_ir, remaining())
             .await?;
 
         export.original_bitcode = raw;
-
-        export.frontend_command = vec![
-            self.executable.display().to_string(),
-            "fe".into(),
-            "-m64".into(),
-            "-O0".into(),
-            "original.bc".into(),
-            "-o".into(),
-            "normalized.bc".into(),
-        ];
-
-        export.log = format!("{}{}{}", result.stdout, result.stderr, export.log);
+        export.entry_point = self.entry.as_deref().unwrap_or("main").to_owned();
+        let mut commands = commands.into_iter();
+        export.frontend_command = commands.next().unwrap_or_default();
+        export.additional_frontend_commands = commands.collect();
+        log.push_str(&export.log);
+        export.log = log;
         Ok(export)
     }
 }

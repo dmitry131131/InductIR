@@ -2,8 +2,12 @@
 
 mod backend;
 mod budget;
+mod fixedpoint;
+mod horn;
+mod interpretation;
 mod native;
 mod smt;
 mod spacer;
 
 pub use backend::{Answer, Z3};
+pub use horn::describe;

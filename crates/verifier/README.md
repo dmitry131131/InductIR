@@ -1,5 +1,5 @@
 # inductir_verifier
 
-Imports fixedpoint SMT-LIB from files or SeaHorn exports. The initial dialect covers Int, Bool, integer arrays, let bindings and quantified array invariants.
+Baseline sends the original fixedpoint SMT-LIB to Spacer. Z3 parses the input and supplies the error query. InductIR requires one query and rejects background assertions, which Spacer does not support.
 
-The baseline checks the original query with Spacer. The hybrid solver checks the proposed predicate lemmas together for initiation and preservation, treating omitted predicates as unconstrained. Each successful check justifies using the lemma as a guard on rules deriving that predicate before running Spacer on the original query. The lemma checks and Spacer share one deadline.
+Hybrid reads Horn rules and relation applications from Z3's ASTs. Z3 checks the candidate interpretations together against every rule deriving a supplied predicate. Other positive premises remain unconstrained. If a quantified interpretation excludes the queried relation, the verifier can certify safety directly. Otherwise it gives Spacer the verified quantifier-free invariants as predicate covers. Verification shares one wall-clock deadline with the frontend and agent.

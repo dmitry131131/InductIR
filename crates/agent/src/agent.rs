@@ -19,7 +19,7 @@ relation. Check these conditions against the Horn clauses, which define the veri
 
 Use the exact declared predicate name and at most one Boolean SMT-LIB expression per predicate.
 Name its formal arguments arg0, arg1, ... in signature order and combine facts with (and ...).
-Use Bool, linear integer arithmetic, and integer arrays as declared. For example, if arg0 is an
+Use SMT-LIB operations matching the declared sorts. For example, if arg0 is an
 array and arg1 is the length of its initialized zero prefix, express that fact as
 (forall ((i Int)) (=> (and (<= 0 i) (< i arg1)) (= (select arg0 i) 0))).
 Use only predicate arguments and locally bound variables.

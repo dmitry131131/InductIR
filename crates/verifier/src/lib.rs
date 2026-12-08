@@ -1,7 +1,7 @@
 #![doc = include_str!("../README.md")]
 
-mod chc;
+mod problem;
 mod solver;
 
-pub use chc::{Problem, digest};
+pub use problem::{Problem, digest};
 pub use solver::{Solver, SolverAnswer};

@@ -18,3 +18,14 @@ Verification writes no task or candidate files. Existing prepared task directori
 Logs go to stderr. Use `--log-level` or `-l` before or after `verify` to select `error`, `warn` (default), `info`, `debug`, or `trace`. For example, `inductir verify -l info fixtures/counter.smt2` shows verification progress.
 
 For raw bitcode, use `verify --raw example.bc` in the default development shell with SeaHorn and LLVM 14. For bitcode already processed by the SeaHorn frontend, use `verify example.bc`. The smaller `chc` development shell can run the SMT-LIB tests with `INDUCTIR_SHELL=chc direnv exec . cargo test -p inductir_cli --test pipeline`.
+
+Use `--null-check` to instrument LLVM loads and stores with SeaHorn's null-dereference checks. Use `--entry FUNCTION` on a library module to have SeaHorn call the named LLVM function with nondeterministic arguments. Use `--bounds-check` to check loads, stores and atomic memory accesses against the bounds of their allocation, including the width of the access. SeaHorn checks known object sizes directly and uses a dereferenceability predicate for pointers of unknown extent. The pass does not instrument bulk memory intrinsics such as `llvm.memcpy`. Both check flags can be combined. Each option enables the raw bitcode frontend. When the module already contains `main`, SeaHorn uses that entry. Both verification modes accept the instrumented Horn clauses.
+
+For example, from a zlib source directory in the LLVM 14 environment:
+
+```sh
+clang -O1 -Xclang -disable-llvm-passes -emit-llvm -c gzlib.c -o gzlib.bc
+inductir verify --entry gzerror --null-check -l info gzlib.bc
+```
+
+The info log reports how many checks SeaHorn inserted. The verification covers the code in the supplied bitcode module, with any existing assertions included in its error query. Supply linked bitcode to include the bodies of library dependencies. A reachable error in the Horn clauses gives `UNKNOWN`; use `-l debug` to see Spacer's answer.

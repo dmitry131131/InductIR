@@ -18,6 +18,8 @@ pub struct VerificationTask {
     pub export_command: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub frontend_command: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_frontend_commands: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

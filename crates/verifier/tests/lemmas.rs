@@ -125,3 +125,105 @@ async fn partial_quantified_invariant_leaves_remaining_reachability_to_spacer() 
         VerificationStatus::Safe
     );
 }
+
+#[tokio::test]
+async fn let_bound_conclusion_checks_the_transition_and_its_arguments() {
+    let source = "(declare-rel state (Int Int))
+        (declare-rel error ())
+        (declare-var i Int)
+        (declare-var n Int)
+        (rule (state 0 4))
+        (rule (let ((next (state (+ i (div n 2)) n)))
+                   (=> (and (state i n) (< i n)) next)))
+        (rule (=> (and (state i n) (> i n)) error))
+        (query error)";
+    let solver = Solver::new(Duration::from_secs(3), 0);
+    let problem = Problem::parse("transition", source.into()).unwrap();
+    let invalid = [lemma("state", "(= arg0 0)")];
+    assert!(solver.check_lemmas(&problem, &invalid).await.is_err());
+
+    let valid = [lemma(
+        "state",
+        "(and (= arg1 4) (>= arg0 0) (= (mod arg0 2) 0) (<= arg0 arg1))",
+    )];
+    solver.check_lemmas(&problem, &valid).await.unwrap();
+    assert_eq!(
+        solver.hybrid(&problem, &valid, false).await.unwrap(),
+        VerificationStatus::Safe
+    );
+    assert_eq!(
+        solver.baseline(source, false).await.unwrap().0,
+        VerificationStatus::Safe
+    );
+}
+
+#[tokio::test]
+async fn hybrid_cannot_skip_a_let_bound_error_or_inject_a_command() {
+    let source = "(declare-rel state (Int))
+        (declare-rel error ())
+        (rule (state 0))
+        (rule (let ((failure error)) (=> (state 0) failure)))
+        (query error)";
+    let problem = Problem::parse("reachable", source.into()).unwrap();
+    let solver = Solver::new(Duration::from_secs(3), 0);
+    let quantified = [lemma("state", "(forall ((k Int)) (>= (* k k) 0))")];
+    solver.check_lemmas(&problem, &quantified).await.unwrap();
+    assert_eq!(
+        solver.hybrid(&problem, &quantified, false).await.unwrap(),
+        VerificationStatus::Unknown
+    );
+
+    for candidate in [
+        lemma("state", "true) (reset) (assert true"),
+        lemma("absent", "true"),
+        lemma("error) (query state", "true"),
+    ] {
+        assert!(solver.check_lemmas(&problem, &[candidate]).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn native_sorts_and_quoted_symbols_keep_argument_positions() {
+    let source = "(declare-rel |bit state| ((_ BitVec 8) (_ BitVec 8)))
+        (declare-rel error ())
+        (declare-var x (_ BitVec 8))
+        (declare-var y (_ BitVec 8))
+        (rule (|bit state| #x01 #x02))
+        (rule (=> (and (|bit state| x y) (bvugt x y)) error))
+        (query error)";
+    let solver = Solver::new(Duration::from_secs(3), 0);
+    let problem = Problem::parse("bits", source.into()).unwrap();
+    let valid = [lemma(
+        "|bit state|",
+        "(let ((|local (x)| arg0)) (bvult |local (x)| arg1)) ; note )",
+    )];
+    let invalid = [lemma("|bit state|", "(bvult arg1 arg0)")];
+    assert!(solver.check_lemmas(&problem, &invalid).await.is_err());
+    solver.check_lemmas(&problem, &valid).await.unwrap();
+    assert_eq!(
+        solver.hybrid(&problem, &valid, false).await.unwrap(),
+        VerificationStatus::Safe
+    );
+}
+
+#[tokio::test]
+async fn baseline_requires_one_query_and_preserves_spacer_errors() {
+    let solver = Solver::new(Duration::from_secs(3), 0);
+
+    for source in [
+        COUNTER.replace("(query error)", ""),
+        format!("{COUNTER}\n(query error)"),
+    ] {
+        assert!(
+            solver
+                .baseline(source, false)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("exactly one")
+        );
+    }
+
+    let negative = COUNTER.replace("(loop i) (> i 10)", "(let ((p (loop i))) (not p)) (> i 10)");
+    assert!(Problem::parse("negative", negative).is_err());
+}

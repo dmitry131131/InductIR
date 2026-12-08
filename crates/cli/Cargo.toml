@@ -11,10 +11,10 @@ inductir_agent = { path = "../agent" }
 inductir_config.workspace = true
 inductir_verifier.workspace = true
 inductir_protocol.workspace = true
-inductir_seahorn.workspace = true
+inductir_seahorn = { workspace = true, features = ["clap"] }
 anyhow.workspace = true
 serde_json.workspace = true
-clap = { version = "4", features = ["derive"] }
+clap.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 

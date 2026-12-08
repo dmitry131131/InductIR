@@ -3,7 +3,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand, ValueEnum};
 use inductir_agent::Agent;
 use inductir_config::Config;
-use inductir_seahorn::SeaHorn;
+use inductir_seahorn::{Checks, SeaHorn};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -39,6 +39,11 @@ enum Action {
         /// Run the SeaHorn frontend on raw LLVM bitcode before Horn export.
         #[arg(long)]
         raw: bool,
+        /// Select a defined function in a raw bitcode module without main. Implies --raw.
+        #[arg(long, value_name = "FUNCTION", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        entry: Option<String>,
+        #[command(flatten)]
+        checks: Checks,
         input: PathBuf,
     },
 }
@@ -58,15 +63,20 @@ impl Cli {
             config,
             qgen,
             raw,
+            entry,
+            checks,
             input,
         } = self.command;
 
+        let raw = raw || entry.is_some() || checks.any_enabled();
         tracing::info!(input = %input.display(), ?mode, "Starting verification");
         tracing::debug!(
             timeout_ms = self.timeout_ms,
             rlimit = self.rlimit,
             qgen,
             raw,
+            ?entry,
+            ?checks,
             "Verification settings"
         );
 
@@ -78,7 +88,7 @@ impl Cli {
             }
         };
 
-        let sea = SeaHorn::new(self.sea);
+        let sea = SeaHorn::new(self.sea).with_frontend(entry, checks);
         let timeout = Duration::from_millis(self.timeout_ms.into());
 
         let status = verify::run(
