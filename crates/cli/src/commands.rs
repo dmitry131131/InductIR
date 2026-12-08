@@ -52,7 +52,7 @@ enum Action {
 enum Mode {
     /// Run Spacer on the original CHC.
     Baseline,
-    /// Ask the model for lemmas and verify them before running Spacer.
+    /// Let the model revise lemmas using feedback from the solver.
     Hybrid,
 }
 

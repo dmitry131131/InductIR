@@ -15,6 +15,16 @@ pub enum SolverAnswer {
     Unknown(String),
 }
 
+impl From<Answer<()>> for SolverAnswer {
+    fn from(answer: Answer<()>) -> Self {
+        match answer {
+            Answer::Sat(()) => Self::Sat,
+            Answer::Unsat => Self::Unsat,
+            Answer::Unknown(reason) => Self::Unknown(reason),
+        }
+    }
+}
+
 impl SolverAnswer {
     pub fn reachability_verdict(&self) -> (VerificationStatus, String) {
         match self {
@@ -58,11 +68,7 @@ impl Solver {
         let answer = self.z3.query(source.as_ref(), qgen).await?;
         tracing::debug!(?answer, "Spacer finished");
 
-        Ok(match answer {
-            Answer::Sat(()) => SolverAnswer::Sat,
-            Answer::Unsat => SolverAnswer::Unsat,
-            Answer::Unknown(reason) => SolverAnswer::Unknown(reason),
-        })
+        Ok(answer.into())
     }
 
     pub async fn check_lemmas(&self, problem: &Problem, lemmas: &[Interpretation]) -> Result<()> {
@@ -75,8 +81,17 @@ impl Solver {
         lemmas: &[Interpretation],
         qgen: bool,
     ) -> Result<VerificationStatus> {
+        Ok(self.hybrid_verdict(problem, lemmas, qgen).await?.0)
+    }
+
+    pub async fn hybrid_verdict(
+        &self,
+        problem: &Problem,
+        lemmas: &[Interpretation],
+        qgen: bool,
+    ) -> Result<(VerificationStatus, String)> {
         if lemmas.is_empty() {
-            return Ok(self.baseline(problem, qgen).await?.0);
+            return self.baseline(problem, qgen).await;
         }
 
         let answer = self
@@ -86,13 +101,14 @@ impl Solver {
 
         tracing::debug!(?answer, "Hybrid verification finished");
 
-        Ok(match answer {
-            Ok(Answer::Unsat) => VerificationStatus::Safe,
+        let answer = match answer {
+            Ok(answer) => SolverAnswer::from(answer),
             Err(error) => {
                 tracing::warn!("Lemma verification failed: {error:#}");
-                VerificationStatus::Unknown
+                SolverAnswer::Unknown(format!("{error:#}"))
             }
-            _ => VerificationStatus::Unknown,
-        })
+        };
+
+        Ok(answer.reachability_verdict())
     }
 }

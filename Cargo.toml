@@ -2,6 +2,7 @@
 members = [
     "crates/protocol",
     "crates/tool_process",
+    "crates/instrumentation",
     "crates/seahorn",
     "crates/z3",
     "crates/verifier",

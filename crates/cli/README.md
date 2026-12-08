@@ -1,6 +1,6 @@
 # inductir_cli
 
-Run `verify` on fixedpoint SMT-LIB or LLVM bitcode. Baseline runs Spacer on the original query. Hybrid sends the verification task to a model and checks its proposed lemmas before running Spacer.
+Run `verify` on fixedpoint SMT-LIB or LLVM bitcode. Baseline runs Spacer on the original query. In hybrid mode the model can run the solver and revise its lemmas after an inconclusive attempt. A proof ends verification immediately.
 
 ```sh
 cargo run -p inductir_cli -- verify fixtures/counter.smt2
@@ -15,11 +15,11 @@ Verification writes no task or candidate files. Existing prepared task directori
 
 `verify` prints one line, `SAFE` or `UNKNOWN`. Malformed inputs and tool failures are reported on stderr with a nonzero exit code. Use `--timeout-ms` for the shared time budget and `--qgen` for Spacer's quantifier-generation configuration.
 
-Logs go to stderr. Use `--log-level` or `-l` before or after `verify` to select `error`, `warn` (default), `info`, `debug`, or `trace`. For example, `inductir verify -l info fixtures/counter.smt2` shows verification progress.
+Logs go to stderr. In hybrid mode the info log includes the reason for the final verdict. Use `--log-level` or `-l` before or after `verify` to select `error`, `warn` (default), `info`, `debug`, or `trace`. For example, `inductir verify -l info fixtures/counter.smt2` shows verification progress.
 
 For raw bitcode, use `verify --raw example.bc` in the default development shell with SeaHorn and LLVM 14. For bitcode already processed by the SeaHorn frontend, use `verify example.bc`. The smaller `chc` development shell can run the SMT-LIB tests with `INDUCTIR_SHELL=chc direnv exec . cargo test -p inductir_cli --test pipeline`.
 
-Use `--null-check` to instrument LLVM loads and stores with SeaHorn's null-dereference checks. Use `--entry FUNCTION` on a library module to have SeaHorn call the named LLVM function with nondeterministic arguments. Use `--bounds-check` to check loads, stores and atomic memory accesses against the bounds of their allocation, including the width of the access. SeaHorn checks known object sizes directly and uses a dereferenceability predicate for pointers of unknown extent. The pass does not instrument bulk memory intrinsics such as `llvm.memcpy`. Both check flags can be combined. Each option enables the raw bitcode frontend. When the module already contains `main`, SeaHorn uses that entry. Both verification modes accept the instrumented Horn clauses.
+Use `--null-check` to instrument LLVM loads and stores with null-dereference checks. InductIR checks the base pointer for structure fields before SeaHorn instruments the final load or store address. Use `--entry FUNCTION` on a library module to have SeaHorn call the named LLVM function with nondeterministic arguments. Use `--bounds-check` to check loads, stores and atomic memory accesses against the bounds of their allocation, including the width of the access. SeaHorn checks known object sizes directly and uses a dereferenceability predicate for pointers of unknown extent. The pass does not instrument bulk memory intrinsics such as `llvm.memcpy`. Both check flags can be combined. Each option enables the raw bitcode frontend. When the module already contains `main`, SeaHorn uses that entry. Both verification modes accept the instrumented Horn clauses.
 
 For example, from a zlib source directory in the LLVM 14 environment:
 

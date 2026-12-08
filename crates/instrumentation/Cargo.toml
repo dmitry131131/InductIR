@@ -1,0 +1,15 @@
+[package]
+name = "inductir_instrumentation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+inkwell = { version = "0.8", default-features = false, features = ["llvm14-0-force-dynamic"] }
+
+[[bin]]
+name = "inductir-instrument"
+path = "src/main.rs"

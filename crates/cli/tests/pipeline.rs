@@ -187,6 +187,10 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
             "[agent]\nprovider = '{provider}'\nbase_url = '${{TEST_AGENT_BASE_URL}}'\nmodel = '$TEST_AGENT_MODEL'\n"
         );
 
+        if status == "UNKNOWN" {
+            config.push_str("max_turns = 1\n");
+        }
+
         if let Some(api_key) = api_key {
             command.env("TEST_AGENT_KEY", api_key);
             config.push_str("api_key = '${TEST_AGENT_KEY}'\n");
@@ -204,7 +208,7 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
         let response = match provider {
             "anthropic" => json!({
                 "id": "msg_fixture", "type": "message", "model": "fixture-model", "role": "assistant",
-                "content": [{"type": "tool_use", "id": "toolu_fixture", "name": "final_result", "input": submission}],
+                "content": [{"type": "tool_use", "id": "toolu_fixture", "name": "run_solver", "input": submission}],
                 "stop_reason": "tool_use", "usage": {"input_tokens": 30, "output_tokens": 16}
             }),
             _ => json!({
@@ -212,7 +216,7 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 "choices": [{"finish_reason": "tool_calls", "message": {
                     "role": "assistant", "content": null,
                     "tool_calls": [{"id": "call_fixture", "type": "function", "function": {
-                        "name": "final_result", "arguments": submission.to_string()
+                        "name": "run_solver", "arguments": submission.to_string()
                     }}]
                 }}]
             }),
@@ -230,13 +234,14 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 assert_eq!(header(&headers, "anthropic-version"), Some("2023-06-01"));
                 assert!(body["max_tokens"].as_u64().unwrap() > 0);
                 assert_eq!(body["tool_choice"]["type"], "any");
-                assert_eq!(body["tools"].as_array().unwrap().len(), 3);
+                assert_eq!(body["tools"].as_array().unwrap().len(), 4);
                 let tools = body["tools"].as_array().unwrap();
                 assert!(tools.iter().any(|tool| tool["name"] == "get_smt"));
+                assert!(tools.iter().any(|tool| tool["name"] == "finish_unknown"));
                 assert!(tools.iter().any(|tool| tool["name"] == "check_lemmas"));
                 &tools
                     .iter()
-                    .find(|tool| tool["name"] == "final_result")
+                    .find(|tool| tool["name"] == "run_solver")
                     .unwrap()["input_schema"]
             }
             _ => {
@@ -246,7 +251,7 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                 assert_eq!(header(&headers, "authorization"), expected.as_deref());
                 assert_eq!(body["tool_choice"], "required");
                 let tools = body["tools"].as_array().unwrap();
-                assert_eq!(tools.len(), 3);
+                assert_eq!(tools.len(), 4);
                 assert!(
                     tools
                         .iter()
@@ -257,9 +262,14 @@ async fn hybrid_requests_and_checks_lemmas_without_writing_artifacts() {
                         .iter()
                         .any(|tool| tool["function"]["name"] == "check_lemmas")
                 );
+                assert!(
+                    tools
+                        .iter()
+                        .any(|tool| tool["function"]["name"] == "finish_unknown")
+                );
                 &tools
                     .iter()
-                    .find(|tool| tool["function"]["name"] == "final_result")
+                    .find(|tool| tool["function"]["name"] == "run_solver")
                     .unwrap()["function"]["parameters"]
             }
         };
@@ -310,9 +320,9 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
 
     let turns = [
         ("get_smt", &read),
-        ("check_lemmas", &invalid),
+        ("run_solver", &invalid),
         ("check_lemmas", &revised),
-        ("final_result", &revised),
+        ("run_solver", &revised),
     ];
 
     for limit in [1, turns.len()] {
@@ -345,7 +355,7 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
                             "loop(Int)",
                             "End of selection.",
                         ],
-                        2 => &["rule-1", "(loop 0)"],
+                        2 => &["UNKNOWN", "rule-1", "(loop 0)", "2 model turns"],
                         _ => &["batch is inductive"],
                     };
 
@@ -373,8 +383,7 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
         let output = output.unwrap();
 
         if limit == 1 {
-            assert_failure(&output, "Agent could not submit lemmas");
-            assert_failure(&output, "turn");
+            assert_status(&output, "UNKNOWN");
         } else {
             assert_status(&output, "SAFE");
         }
@@ -382,7 +391,104 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
 }
 
 #[tokio::test]
-async fn hybrid_requires_the_output_tool_call() {
+async fn hybrid_returns_reachability_feedback_and_accepts_finish_unknown() {
+    let dir = workspace().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+
+    fs::write(
+        dir.path().join("inductir.toml"),
+        format!("[agent]\nprovider = 'openai-compatible'\nbase_url = 'http://{address}/v1'\nmodel = 'fixture-model'\n"),
+    )
+    .await
+    .unwrap();
+
+    let source = dir.path().join("reachable.smt2");
+    let original = fs::read_to_string(fixture("counter")).await.unwrap();
+
+    fs::write(&source, original.replace("(> i 10)", "(> i 9)"))
+        .await
+        .unwrap();
+
+    let reason = "The counter reaches the error bound in the CHC.";
+
+    let turns = [
+        ("run_solver", json!({"lemmas": []})),
+        (
+            "run_solver",
+            json!({"lemmas": [{"predicate_id": "loop", "expression": "(>= arg0 0)"}]}),
+        ),
+        ("finish_unknown", json!({"reason": " "})),
+        ("finish_unknown", json!({"reason": reason})),
+    ];
+
+    let server = async {
+        for (index, (name, args)) in turns.iter().enumerate() {
+            let (_, body) = serve_model(&listener, tool_call(index, name, args)).await;
+            let messages = body["messages"].as_array().unwrap();
+            let feedback = messages.last().unwrap()["content"].to_string();
+
+            match index {
+                1 | 2 => assert!(
+                    feedback.contains("UNKNOWN: Error reachable in CHC"),
+                    "{feedback}"
+                ),
+                3 => assert!(feedback.contains("Supply a reason"), "{feedback}"),
+                _ => {}
+            }
+        }
+    };
+
+    let mut command = cli();
+
+    command
+        .current_dir(dir.path())
+        .args(["verify", "--mode", "hybrid", "-l", "info"])
+        .arg(&source);
+
+    let (output, served) = tokio::join!(command.output(), timeout(Duration::from_secs(10), server));
+    served.unwrap();
+    let output = output.unwrap();
+    assert_status(&output, "UNKNOWN");
+    assert!(String::from_utf8_lossy(&output.stderr).contains(reason));
+}
+
+#[tokio::test]
+async fn hybrid_returns_unknown_when_the_model_exhausts_the_deadline() {
+    let dir = workspace().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+
+    fs::write(
+        dir.path().join("inductir.toml"),
+        format!("[agent]\nprovider = 'openai-compatible'\nbase_url = 'http://{address}/v1'\nmodel = 'fixture-model'\n"),
+    )
+    .await
+    .unwrap();
+
+    // Leave the connection unanswered until the shared deadline expires.
+    let output = cli()
+        .current_dir(dir.path())
+        .args([
+            "verify",
+            "--mode",
+            "hybrid",
+            "--timeout-ms",
+            "100",
+            "-l",
+            "info",
+        ])
+        .arg(fixture("counter"))
+        .output()
+        .await
+        .unwrap();
+
+    assert_status(&output, "UNKNOWN");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Wall-clock budget exhausted"));
+}
+
+#[tokio::test]
+async fn hybrid_requires_a_tool_call_for_a_verdict() {
     let dir = workspace().await;
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -396,7 +502,7 @@ async fn hybrid_requires_the_output_tool_call() {
 
     let response = json!({
         "id": "chatcmpl-fixture", "model": "fixture-model",
-        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "{\"lemmas\":[]}"}}]
+        "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "SAFE"}}]
     });
 
     let mut command = cli();
@@ -409,7 +515,7 @@ async fn hybrid_requires_the_output_tool_call() {
     let server = timeout(Duration::from_secs(10), serve_model(&listener, response));
     let (output, request) = tokio::join!(command.output(), server);
     request.unwrap();
-    assert_failure(&output.unwrap(), "Agent could not submit lemmas");
+    assert_failure(&output.unwrap(), "Expected a tool call");
 }
 
 #[tokio::test]
@@ -481,7 +587,7 @@ async fn hybrid_reads_counter_bitcode_through_separate_tools() {
         let turns = [
             ("get_smt", json!({})),
             ("get_ir", json!({"functions": ["main"]})),
-            ("final_result", json!({"lemmas": []})),
+            ("run_solver", json!({"lemmas": []})),
         ];
 
         for (index, (name, args)) in turns.iter().enumerate() {
@@ -625,7 +731,12 @@ async fn null_check_verifies_only_the_selected_library_function() {
         &source,
         "extern int external(int);\n\
          int guarded(volatile int *p) { return p ? external(*p) : 0; }\n\
-         int unchecked(volatile int *p) { return *p; }\n",
+         int unchecked(volatile int *p) { return *p; }\n\
+         struct S { int first; int field; };\n\
+         int guarded_field(struct S *p) { return p ? p->field : 0; }\n\
+         int unchecked_field(struct S *p) { return p->field; }\n\
+         void selected_store(int c, struct S *a, struct S *b) { (c ? a : b)->field = 42; }\n\
+         int indirect(int **pp) { return pp ? **pp : 0; }\n",
     )
     .await
     .unwrap();
@@ -645,7 +756,14 @@ async fn null_check_verifies_only_the_selected_library_function() {
         String::from_utf8_lossy(&compiled.stderr)
     );
 
-    for (entry, status) in [("guarded", "SAFE"), ("unchecked", "UNKNOWN")] {
+    for (entry, status) in [
+        ("guarded", "SAFE"),
+        ("unchecked", "UNKNOWN"),
+        ("guarded_field", "SAFE"),
+        ("unchecked_field", "UNKNOWN"),
+        ("selected_store", "UNKNOWN"),
+        ("indirect", "UNKNOWN"),
+    ] {
         let output = cli()
             .args(["verify", "--null-check", "--entry", entry, "-l", "debug"])
             .arg(&bitcode)
@@ -657,7 +775,7 @@ async fn null_check_verifies_only_the_selected_library_function() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("null dereference checks"), "{stderr}");
 
-        if entry == "unchecked" {
+        if status == "UNKNOWN" {
             assert!(stderr.contains("answer=Sat"), "{stderr}");
         }
     }
@@ -693,7 +811,8 @@ async fn null_check_verifies_only_the_selected_library_function() {
             .iter()
             .any(|arg| arg == "--entry=guarded")
     );
-    assert_eq!(task.additional_frontend_commands[0][1], "ndc-inst");
+    assert_eq!(task.additional_frontend_commands[0][1], "struct-field-null");
+    assert_eq!(task.additional_frontend_commands[1][1], "ndc-inst");
 
     let with_main =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/counter/counter.bc");

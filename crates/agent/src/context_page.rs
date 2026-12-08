@@ -4,6 +4,15 @@ use serde::Deserialize;
 // Limit source bytes independently of provider tokenization. Leave room for a continuation.
 pub(crate) const PAGE_BYTES: usize = 12 * 1024;
 
+pub(crate) fn bounded_diagnostic(mut message: String) -> String {
+    if message.len() > PAGE_BYTES {
+        message.truncate(message.floor_char_boundary(PAGE_BYTES));
+        message.push_str("\nDiagnostic truncated. Use get_smt to inspect relevant rules.");
+    }
+
+    message
+}
+
 #[derive(Default, Deserialize, JsonSchema)]
 pub(crate) struct Cursor {
     item: usize,

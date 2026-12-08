@@ -25,21 +25,14 @@ pub async fn run(
 
     match agent {
         Some(agent) => {
-            tracing::info!("Requesting lemmas from the model");
-
             let (problem, llvm_ir) = loaded.into_problem(&id)?;
-            let problem = Arc::new(problem);
 
-            let lemmas = agent
-                .propose_for_problem(
-                    Arc::clone(&problem),
-                    llvm_ir.as_deref(),
-                    Arc::clone(&solver),
-                )
+            let (status, reason) = agent
+                .verify_for_problem(Arc::new(problem), llvm_ir.as_deref(), solver, qgen)
                 .await?;
 
-            tracing::info!(count = lemmas.len(), "Received proposed lemmas");
-            solver.hybrid(&problem, &lemmas, qgen).await
+            tracing::info!(%status, %reason, "Agent verification finished");
+            Ok(status)
         }
         None => solver
             .baseline(loaded.source(), qgen)

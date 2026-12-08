@@ -1,6 +1,8 @@
 use crate::Checks;
 use crate::entry::validate_entry;
+use crate::frontend_stage::FrontendStage::{Instrument, Tool};
 use anyhow::{Context, Result, ensure};
+use inductir_instrumentation::Pass;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -166,69 +168,52 @@ impl SeaHorn {
 
         let sea = self.executable.as_path();
         let seapp = sea.with_file_name("seapp");
-        let mut stages: Vec<(&Path, &[&str], &str)> = Vec::new();
+        let mut stages = Vec::new();
 
         // Instrument before preprocessing can remove out-of-bounds accesses.
         if self.checks.bounds_check {
             stages.push((
-                &seapp,
-                &[
-                    "--fat-bnd-check",
-                    "--horn-bnd-chk-slots=false",
-                    "--horn-bnd-chk-vac=false",
-                ],
+                Tool(
+                    &seapp,
+                    &[
+                        "--fat-bnd-check",
+                        "--horn-bnd-chk-slots=false",
+                        "--horn-bnd-chk-vac=false",
+                    ],
+                ),
                 "bounds.bc",
             ));
         }
 
         if self.checks.null_check {
-            stages.extend_from_slice(&[
-                (sea, &["pp"], "preprocessed.bc"),
-                (sea, &["ndc-inst"], "instrumented.bc"),
-                (sea, &["ms"], "mixed.bc"),
-                (sea, &["opt", "-O0"], "normalized.bc"),
+            stages.extend([
+                (Tool(sea, &["pp"]), "preprocessed.bc"),
+                (Instrument(Pass::StructFieldNull), "struct-fields.bc"),
+                (Tool(sea, &["ndc-inst"]), "instrumented.bc"),
+                (Tool(sea, &["ms"]), "mixed.bc"),
+                (Tool(sea, &["opt", "-O0"]), "normalized.bc"),
             ]);
         } else {
-            stages.push((sea, &["fe", "-m64", "-O0"], "normalized.bc"));
+            stages.push((Tool(sea, &["fe", "-m64", "-O0"]), "normalized.bc"));
         }
 
         let mut commands = Vec::new();
         let mut log = String::new();
         let mut source = "original.bc";
 
-        for (executable, flags, output) in stages {
-            let stage = flags[0];
-            let mut args: Vec<_> = flags.iter().map(|s| s.to_string()).collect();
+        for (stage, output) in stages {
+            let command = stage
+                .run(
+                    dir.path(),
+                    source,
+                    output,
+                    self.entry.as_deref(),
+                    remaining(),
+                    &mut log,
+                )
+                .await?;
 
-            if matches!(stage, "fe" | "pp")
-                && let Some(entry) = &self.entry
-            {
-                args.push(format!("--entry={entry}"));
-            }
-
-            let mut command = Command::new(executable);
-            command.args(&args);
-            command
-                .arg(dir.path().join(source))
-                .arg("-o")
-                .arg(dir.path().join(output));
-
-            let result = inductir_tool_process::run(&mut command, remaining())
-                .await?
-                .with_context(|| format!("SeaHorn {stage} timed out"))?;
-
-            ensure!(
-                result.success,
-                "SeaHorn {stage} failed: {} {}",
-                result.stderr,
-                result.stdout
-            );
-
-            log.push_str(&result.stdout);
-            log.push_str(&result.stderr);
-            args.extend([source.into(), "-o".into(), output.into()]);
-            args.insert(0, executable.display().to_string());
-            commands.push(args);
+            commands.push(command);
             source = output;
         }
 

@@ -45,13 +45,12 @@
           rust = pkgs.rust-bin.stable."1.94.1".default.override {
             extensions = [ "rust-src" "rust-analyzer" ];
           };
-          chcTools = [ rust pkgs.z3 pkgs.git ];
+          chcTools = [ rust pkgs.z3 pkgs.git llvm.llvm pkgs.libffi ];
         in {
           chc = pkgs.mkShell { packages = chcTools; };
           default = (pkgs.mkShell.override { stdenv = llvm.stdenv; }) {
             packages = chcTools ++ [
               llvm.clang
-              llvm.llvm
               inputs.self.packages.${system}.seahorn
             ];
             # The Rust toolchain also propagates nixpkgs' default C compiler.

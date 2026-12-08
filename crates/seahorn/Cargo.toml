@@ -9,5 +9,6 @@ publish.workspace = true
 anyhow.workspace = true
 clap = { workspace = true, optional = true }
 tempfile.workspace = true
+inductir_instrumentation = { path = "../instrumentation" }
 inductir_tool_process.workspace = true
-tokio = { workspace = true, features = ["fs", "process", "rt"] }
+tokio = { workspace = true, features = ["fs", "process", "rt", "time"] }
