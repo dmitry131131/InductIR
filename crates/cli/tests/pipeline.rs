@@ -462,7 +462,7 @@ fn header<'a>(headers: &'a str, name: &str) -> Option<&'a str> {
 #[ignore = "requires the default development shell with SeaHorn and LLVM 14"]
 async fn baseline_reports_reachable_error_from_raw_bitcode() {
     let dir = workspace().await;
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/counter.c");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benchmarks/counter/counter.c");
     let raw = dir.path().join("counter.bc");
 
     let compile = Command::new("clang")
