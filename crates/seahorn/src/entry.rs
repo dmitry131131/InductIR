@@ -6,7 +6,11 @@ use std::time::Duration;
 use tokio::fs;
 use tokio::process::Command;
 
-pub(super) async fn validate_entry(snapshot: &Path, entry: &str, limit: Duration) -> Result<()> {
+pub(super) async fn validate_entry(
+    snapshot: &Path,
+    entry: &str,
+    limit: Option<Duration>,
+) -> Result<()> {
     // SeaHorn silently falls back to all functions on a miss and prefers an existing main.
     let listing = snapshot.with_extension("ll");
     let mut command = Command::new("llvm-dis");

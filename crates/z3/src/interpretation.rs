@@ -1,6 +1,6 @@
 use crate::fixedpoint::{Program, vector};
 use crate::horn::{Rules, body, declaration};
-use crate::queries::targets;
+use crate::queries::{Target, targets};
 use crate::{Answer, QueryRun, Z3, native};
 use anyhow::{Context as _, Result, bail, ensure};
 use inductir_protocol::Interpretation;
@@ -163,7 +163,7 @@ fn valid(rule: &Dynamic, predicates: &[Z3_func_decl], values: &[Z3_ast]) -> Resu
 
 struct Batch {
     program: Program,
-    queries: Vec<Dynamic>,
+    queries: Vec<Target>,
     rules: Rules,
     definitions: Vec<Definition>,
 }
@@ -197,8 +197,9 @@ impl Batch {
             "Expected an original fixedpoint query"
         );
         let (original, candidates) = queries.split_at(queries.len() - lemmas.len());
-        let rules = Rules::read(&program, original)?;
         let queries = targets(&program, original)?;
+        // Safety certificates must also discharge the rules defining split targets.
+        let rules = Rules::read(&program, original)?;
 
         let definitions = candidates
             .iter()
@@ -274,8 +275,6 @@ impl Batch {
         qgen: bool,
         budget: crate::budget::Budget,
     ) -> Result<Answer<()>> {
-        let quantified = self.definitions.iter().any(|d| d.quantified);
-
         self.program.configure(qgen, true)?;
 
         for definition in &self.definitions {
@@ -286,7 +285,7 @@ impl Batch {
         }
 
         run.check_pending(&self.queries, budget, |query, timeout| {
-            if quantified && self.check(Some(query)).is_ok() {
+            if self.check(Some(query)).is_ok() {
                 return Ok(Answer::Unsat);
             }
 
@@ -324,7 +323,7 @@ impl Z3 {
         run: Arc<QueryRun>,
         lemmas: &[Interpretation],
         qgen: bool,
-        limit: Duration,
+        limit: impl Into<Option<Duration>>,
     ) -> Result<Answer<()>> {
         let budget = self.budget.limited(limit);
         let lemmas = lemmas.to_vec();

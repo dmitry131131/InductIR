@@ -1,8 +1,9 @@
 use crate::Answer;
+use crate::horn::{body, declaration, kind_code};
 use anyhow::{Context as _, Result, bail, ensure};
 use std::ffi::{CStr, CString};
-use z3::Context;
 use z3::ast::{Ast, Bool, Dynamic};
+use z3::{AstKind, Context, DeclKind};
 use z3_sys::*;
 
 // The high-level Fixedpoint wrapper does not expose get_rules or get_assertions.
@@ -79,6 +80,51 @@ impl Program {
         })
     }
 
+    pub(crate) fn rule_target(&self, formula: &Dynamic, number: u32) -> Result<Dynamic> {
+        // Integer symbols are disjoint from user-declared SMT-LIB identifiers.
+        let target = Bool::new_const(number);
+        let mut rule = formula.clone();
+        let mut binders = Vec::new();
+
+        while rule.kind() == AstKind::Quantifier {
+            binders.push(rule.clone());
+            rule = body(&rule);
+        }
+
+        // Replace only the head: the same predicate can occur in the body.
+        let mut copy = if kind_code(&rule) == Some(DeclKind::Implies as u32) {
+            rule.nth_child(0)
+                .unwrap()
+                .as_bool()
+                .unwrap()
+                .implies(&target)
+        } else {
+            target.clone()
+        };
+
+        let c = self.ctx.get_z3_context();
+
+        for binder in binders.iter().rev() {
+            let args = [copy.get_z3_ast()];
+
+            unsafe {
+                let ast = Z3_update_term(c, binder.get_z3_ast(), 1, args.as_ptr())
+                    .context("Cannot rebuild quantified rule")?;
+                copy = Bool::wrap(&self.ctx, ast);
+            }
+        }
+
+        let target = Dynamic::from_ast(&target);
+
+        unsafe {
+            Z3_fixedpoint_register_relation(c, self.fp, declaration(&target));
+            Z3_fixedpoint_add_rule(c, self.fp, copy.get_z3_ast(), None);
+        }
+
+        checked(c)?;
+        Ok(target)
+    }
+
     pub(crate) fn configure(&self, qgen: bool, covers: bool) -> Result<()> {
         let c = self.ctx.get_z3_context();
 
@@ -110,7 +156,11 @@ impl Program {
         }
     }
 
-    pub(crate) fn set_timeout(&self, timeout: std::time::Duration) -> Result<()> {
+    pub(crate) fn set_timeout(&self, timeout: Option<std::time::Duration>) -> Result<()> {
+        let Some(timeout) = timeout else {
+            return Ok(());
+        };
+
         let c = self.ctx.get_z3_context();
 
         unsafe {

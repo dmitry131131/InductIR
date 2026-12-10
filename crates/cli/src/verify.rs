@@ -14,7 +14,7 @@ pub async fn run(
     sea: &SeaHorn,
     agent: Option<&Agent>,
     qgen: bool,
-    timeout: Duration,
+    timeout: Option<Duration>,
     rlimit: u32,
 ) -> Result<(VerificationStatus, (usize, usize))> {
     let solver = Arc::new(Solver::new(timeout, rlimit));
@@ -75,7 +75,7 @@ async fn load(
     raw: bool,
     sea: &SeaHorn,
     include_llvm_ir: bool,
-    timeout: Duration,
+    timeout: Option<Duration>,
 ) -> Result<(String, Input)> {
     let metadata = fs::metadata(input)
         .await

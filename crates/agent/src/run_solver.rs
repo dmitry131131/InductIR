@@ -1,11 +1,12 @@
 use crate::check_lemmas::LemmaBatch;
 use crate::context_page::bounded_diagnostic;
 use inductir_protocol::VerificationStatus;
-use inductir_verifier::{QueryRun, Solver};
+use inductir_verifier::{QueryOutcome, QueryRun, Solver};
 use rig_agent::tool::{Tool, ToolContext};
 use schemars::{JsonSchema, schema_for};
 use serde::Deserialize;
 use std::convert::Infallible;
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -23,7 +24,7 @@ impl Tool for RunSolver {
     type Error = Infallible;
 
     fn description(&self) -> String {
-        "Check all pending queries with this complete lemma batch. Proof counts accumulate across calls. An empty batch runs baseline. SAFE ends verification. UNKNOWN returns the reason for another attempt.".into()
+        "Check every unresolved target with this lemma batch. An empty batch runs baseline. Returns each target and its cumulative status. Continue proving UNKNOWN and PENDING targets.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {
@@ -37,7 +38,7 @@ impl Tool for RunSolver {
         let budget = if turns_left == 0 {
             remaining
         } else {
-            remaining / 2
+            remaining.map(|d| d / 2)
         };
 
         let attempt = self
@@ -45,8 +46,28 @@ impl Tool for RunSolver {
             .run_queries(Arc::clone(&self.queries), &batch.lemmas, self.qgen, budget)
             .await;
 
-        let (proved, total) = self.queries.counts();
-        let progress = format!("Proved queries: {proved}/{total}");
+        let outcomes = self.queries.outcomes();
+        let total = outcomes.len();
+        let proved = outcomes
+            .values()
+            .filter(|s| **s == QueryOutcome::Proved)
+            .count();
+        let unresolved = outcomes.values().filter(|s| s.needs_proof()).count();
+        let mut progress = format!("Proved queries: {proved}/{total}");
+
+        for (name, outcome) in outcomes {
+            let label = match outcome {
+                QueryOutcome::Proved => "PROVED",
+                QueryOutcome::Reachable => "REACHABLE_IN_CHC",
+                QueryOutcome::Pending => "PENDING",
+                QueryOutcome::Unknown(reason) => {
+                    write!(progress, "\n{name}: UNKNOWN ({reason})").unwrap();
+                    continue;
+                }
+            };
+
+            write!(progress, "\n{name}: {label}").unwrap();
+        }
 
         if proved == total {
             ctx.insert_result((VerificationStatus::Safe, progress.clone()));
@@ -60,9 +81,19 @@ impl Tool for RunSolver {
 
         let feedback = bounded_diagnostic(format!("UNKNOWN: {reason}"));
 
+        let next = if unresolved == 0 {
+            "All targets are settled. Call finish_unknown with the CHC reachability result."
+        } else {
+            "Continue with UNKNOWN and PENDING targets."
+        };
+
+        let deadline = self
+            .solver
+            .remaining()
+            .map_or_else(String::new, |d| format!(", {} ms", d.as_millis()));
+
         Ok(format!(
-            "{feedback}\n{progress}\nRemaining: {turns_left} model turns, {} ms.",
-            self.solver.remaining().as_millis()
+            "{feedback}\n{progress}\n{next}\nRemaining: {turns_left} model turns{deadline}."
         ))
     }
 }
@@ -81,7 +112,7 @@ impl Tool for FinishUnknown {
     type Error = Infallible;
 
     fn description(&self) -> String {
-        "End verification with UNKNOWN and explain what prevented a proof.".into()
+        "End verification when all targets are settled or you have explicit evidence contradicting unreachability for every remaining target. Cite that evidence. Continue proof attempts after solver timeouts or resource limits.".into()
     }
 
     fn parameters(&self) -> serde_json::Value {

@@ -18,8 +18,9 @@ pub struct Cli {
     pub(crate) log_level: tracing::Level,
     #[arg(long, global = true, default_value = "sea")]
     sea: PathBuf,
-    #[arg(long, global = true, default_value_t = 10000, value_parser = clap::value_parser!(u32).range(1..))]
-    timeout_ms: u32,
+    /// Wall-clock budget for the entire verification in milliseconds. Omit for no deadline.
+    #[arg(long, global = true, value_parser = clap::value_parser!(u32).range(1..))]
+    timeout_ms: Option<u32>,
     #[arg(long, global = true, default_value_t = 100000000)]
     rlimit: u32,
 }
@@ -89,7 +90,7 @@ impl Cli {
         };
 
         let sea = SeaHorn::new(self.sea).with_frontend(entry, checks);
-        let timeout = Duration::from_millis(self.timeout_ms.into());
+        let timeout = self.timeout_ms.map(|ms| Duration::from_millis(ms.into()));
 
         let (status, (proved, total)) = verify::run(
             &input,
@@ -107,5 +108,21 @@ impl Cli {
         writeln!(io::stdout().lock(), "{status}")?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verification_deadline_is_opt_in() {
+        let cli = Cli::try_parse_from(["inductir", "verify", "input.bc"]).unwrap();
+        assert_eq!(cli.timeout_ms, None);
+
+        let cli = Cli::try_parse_from(["inductir", "verify", "--timeout-ms", "600000", "input.bc"])
+            .unwrap();
+
+        assert_eq!(cli.timeout_ms, Some(600_000));
     }
 }

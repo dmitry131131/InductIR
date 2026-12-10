@@ -15,7 +15,7 @@ use rig_core::message::{AssistantContent, ToolChoice};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-const INSTRUCTIONS: &str = "Prove the fixedpoint query unreachable with Z3 Spacer.
+const INSTRUCTIONS: &str = "Prove as many individual fixedpoint targets unreachable as possible with Z3 Spacer.
 Start with get_smt({}) when there is time for a read and a solver call. It returns the rules leading
 to the query. Read more predicates together if needed. When available, use get_ir for specific
 functions whose control flow or memory updates need clarification. Derive invariants for the
@@ -33,8 +33,31 @@ Use run_solver with the complete candidate batch to prove the pending queries to
 runs Spacer on the original problem. Omitted predicates are unconstrained during induction,
 so include mutually supporting lemmas together. Each call checks its supplied batch and retains all previously proved queries.
 You can use check_lemmas to check induction separately. SAFE from run_solver ends verification.
-After UNKNOWN, use the diagnostic to revise the batch and run the solver again. If you cannot
-make further progress, call finish_unknown with a specific reason.";
+When a batch fails induction on a rule, read it with get_smt using the reported rule_id.
+Identify which part of the head lemma does not follow from the guards and the current premise lemmas.
+Use the rule's argument bindings and updates to express the missing fact on the predecessor predicates.
+Read their defining rules with get_smt using predicates. Follow the fact backwards along each incoming
+edge until a guard, assignment, or initialization establishes it. At loop headers check both entry
+and back edges. If a reachable predecessor can violate the fact, revise it. Otherwise keep the target lemma,
+combine the supporting facts with the existing lemmas, and recheck the complete batch with check_lemmas.
+Use the next failing rule to continue this process, then call run_solver with the verified batch.
+
+If run_solver returns UNKNOWN because of a timeout or resource limit, use check_lemmas to verify
+the batch if its inductiveness is still unknown. For an inductive batch, inspect an unresolved
+target's incoming rule. Identify the fact that would exclude the error and check whether it is
+present at the immediate predecessor. If you already proved that fact upstream, carry it forward
+through the intervening predicates, translating their arguments at each step. Check the extended
+batch, then retry run_solver.
+
+A rule-N target tests the entire body of that incoming rule. Inspect it using get_smt with rule_id.
+Read the status of each target in the tool result. PROVED and REACHABLE_IN_CHC are settled
+for this run. A reachable target explains only its own result. Continue with every UNKNOWN
+or PENDING target even when the program verdict is already UNKNOWN. Read their defining rules
+with get_smt, revise the batch and call run_solver again. Keep making proof attempts while time
+and model turns remain. After a timeout, resource limit, or rejected candidate, try a different
+supporting fact or proof path. Reserve finish_unknown for settled targets or for explicit evidence
+contradicting unreachability for every remaining target, such as a feasible derivation from the
+initial Horn facts to the error. Give that evidence for each target when stopping early.";
 
 pub struct Agent {
     model: ModelHandle,
@@ -138,7 +161,10 @@ impl Agent {
         let agent = builder.build();
         let run = agent.runner(prompt).max_turns(self.max_turns).run();
 
-        let result = tokio::time::timeout(solver.remaining(), run).await;
+        let result = match solver.remaining() {
+            Some(limit) => tokio::time::timeout(limit, run).await,
+            None => Ok(run.await),
+        };
 
         let counts = queries.counts();
 

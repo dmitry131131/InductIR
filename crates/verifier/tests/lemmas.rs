@@ -16,13 +16,22 @@ async fn lemma_checks_and_spacer_respect_the_original_deadline() {
     let problem = Problem::parse("counter", COUNTER.into()).unwrap();
     let lemmas = [lemma("loop", "(>= arg0 0)")];
     let solver = Solver::new(Duration::from_millis(50), 0);
-    tokio::time::sleep(solver.remaining()).await;
+    tokio::time::sleep(solver.remaining().unwrap()).await;
 
     let error = solver.check_lemmas(&problem, &lemmas).await.unwrap_err();
     assert!(error.to_string().contains("Wall-clock budget exhausted"));
     let (status, reason) = solver.baseline(&problem, false).await.unwrap();
     assert_eq!(status, VerificationStatus::Unknown);
     assert_eq!(reason, "Wall-clock budget exhausted");
+}
+
+#[tokio::test]
+async fn quantifier_free_invariant_certifies_the_goal_with_a_small_resource_limit() {
+    let problem = Problem::parse("counter", COUNTER.into()).unwrap();
+    let solver = Solver::new(Duration::from_secs(3), 1_000);
+    let lemmas = [lemma("loop", "(<= arg0 10)")];
+    let status = solver.hybrid(&problem, &lemmas, false).await.unwrap();
+    assert_eq!(status, VerificationStatus::Safe);
 }
 
 #[tokio::test]

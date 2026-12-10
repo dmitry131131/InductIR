@@ -16,7 +16,7 @@ impl FrontendStage<'_> {
         source: &str,
         output: &str,
         entry: Option<&str>,
-        limit: Duration,
+        limit: Option<Duration>,
         log: &mut String,
     ) -> Result<Vec<String>> {
         let input_path = dir.join(source);
@@ -35,9 +35,12 @@ impl FrontendStage<'_> {
                     anyhow::Ok(())
                 };
 
-                timeout(limit, instrument)
-                    .await
-                    .with_context(|| format!("Instrumentation pass {pass} timed out"))??;
+                match limit {
+                    Some(limit) => timeout(limit, instrument)
+                        .await
+                        .with_context(|| format!("Instrumentation pass {pass} timed out"))??,
+                    None => instrument.await?,
+                }
 
                 // Record the standalone equivalent for replaying this library call.
                 vec!["inductir-instrument".into(), pass.to_string()]

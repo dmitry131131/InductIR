@@ -13,7 +13,7 @@ pub(crate) async fn run<T: Send + Sync + 'static>(
     budget: Budget,
     solve: impl FnOnce() -> Result<T> + Send + Sync + 'static,
 ) -> Result<Option<T>> {
-    if budget.remaining().is_zero() {
+    if budget.remaining().is_some_and(|d| d.is_zero()) {
         return Ok(None);
     }
 
@@ -22,12 +22,16 @@ pub(crate) async fn run<T: Send + Sync + 'static>(
     let job = spawn_blocking(move || {
         let remaining = budget.remaining();
 
-        if remaining.is_zero() || cancellation.is_closed() {
+        if remaining.is_some_and(|d| d.is_zero()) || cancellation.is_closed() {
             return Ok(None);
         }
 
         let mut config = Config::new();
-        config.set_timeout_msec(remaining.as_millis().clamp(1, u32::MAX.into()) as u64);
+
+        if let Some(limit) = remaining {
+            config.set_timeout_msec(limit.as_millis().clamp(1, u32::MAX.into()) as u64);
+        }
+
         config.set_param_value("rlimit", &budget.rlimit.to_string());
 
         with_z3_config(&config, move || {
@@ -46,7 +50,11 @@ pub(crate) async fn run<T: Send + Sync + 'static>(
         })
     });
 
-    let result = timeout(budget.remaining(), job).await;
+    let result = match budget.remaining() {
+        Some(limit) => timeout(limit, job).await,
+        None => Ok(job.await),
+    };
+
     drop(active);
 
     match result {

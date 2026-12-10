@@ -15,7 +15,10 @@ pub struct Output {
     pub stderr: String,
 }
 
-pub async fn run(command: &mut Command, limit: Duration) -> Result<Option<Output>> {
+pub async fn run(
+    command: &mut Command,
+    limit: impl Into<Option<Duration>>,
+) -> Result<Option<Output>> {
     let (stdout, child_stdout) = capture_file().await?;
     let (stderr, child_stderr) = capture_file().await?;
 
@@ -27,7 +30,12 @@ pub async fn run(command: &mut Command, limit: Duration) -> Result<Option<Output
         .spawn()
         .with_context(|| format!("Cannot start {:?}", command.as_std().get_program()))?;
 
-    let Ok(status) = timeout(limit, child.wait()).await else {
+    let wait = match limit.into() {
+        Some(limit) => timeout(limit, child.wait()).await,
+        None => Ok(child.wait().await),
+    };
+
+    let Ok(status) = wait else {
         child.kill().await?;
         return Ok(None);
     };

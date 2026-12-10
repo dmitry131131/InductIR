@@ -55,8 +55,9 @@ impl SeaHorn {
         &self,
         input: &Path,
         include_llvm_ir: bool,
-        limit: Duration,
+        limit: impl Into<Option<Duration>>,
     ) -> Result<Export> {
+        let limit = limit.into();
         let start = Instant::now();
 
         ensure!(
@@ -74,7 +75,7 @@ impl SeaHorn {
             bytes,
             input,
             include_llvm_ir,
-            limit.saturating_sub(start.elapsed()),
+            limit.map(|d| d.saturating_sub(start.elapsed())),
         )
         .await
     }
@@ -84,7 +85,7 @@ impl SeaHorn {
         bytes: Vec<u8>,
         input_name: &Path,
         include_llvm_ir: bool,
-        limit: Duration,
+        limit: Option<Duration>,
     ) -> Result<Export> {
         let start = Instant::now();
         validate_bitcode(&bytes)?;
@@ -104,10 +105,12 @@ impl SeaHorn {
             command.arg("--oll").arg(&ir_path);
         }
 
-        let result =
-            inductir_tool_process::run(&mut command, limit.saturating_sub(start.elapsed()))
-                .await?
-                .context("SeaHorn export timed out")?;
+        let result = inductir_tool_process::run(
+            &mut command,
+            limit.map(|d| d.saturating_sub(start.elapsed())),
+        )
+        .await?
+        .context("SeaHorn export timed out")?;
 
         ensure!(
             result.success,
@@ -157,15 +160,16 @@ impl SeaHorn {
         &self,
         input: &Path,
         include_llvm_ir: bool,
-        limit: Duration,
+        limit: impl Into<Option<Duration>>,
     ) -> Result<Export> {
+        let limit = limit.into();
         let start = Instant::now();
         let raw = fs::read(input).await?;
         validate_bitcode(&raw)?;
         let dir = spawn_blocking(tempfile::tempdir).await??;
         let snapshot = dir.path().join("original.bc");
         fs::write(&snapshot, &raw).await?;
-        let remaining = || limit.saturating_sub(start.elapsed());
+        let remaining = || limit.map(|d| d.saturating_sub(start.elapsed()));
 
         if let Some(entry) = &self.entry {
             validate_entry(&snapshot, entry, remaining()).await?;

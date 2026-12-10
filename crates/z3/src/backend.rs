@@ -6,13 +6,13 @@ pub struct Z3 {
 }
 
 impl Z3 {
-    pub fn new(timeout: Duration, rlimit: u32) -> Self {
+    pub fn new(timeout: impl Into<Option<Duration>>, rlimit: u32) -> Self {
         Self {
             budget: Budget::new(timeout, rlimit),
         }
     }
 
-    pub fn remaining(&self) -> Duration {
+    pub fn remaining(&self) -> Option<Duration> {
         self.budget.remaining()
     }
 }

@@ -13,9 +13,9 @@ The accepted providers are `openai`, `openai-compatible`, and `anthropic`. Expor
 
 Verification writes no task or candidate files. Existing prepared task directories remain readable and their recorded CHC digests are checked.
 
-`verify` prints one line, `SAFE` or `UNKNOWN`. It also prints `Proved queries: N/M` on stderr. Both modes count distinct fixedpoint queries. For a single error query that merges unconditional edges from distinct zero-argument predicates, each incoming predicate is a target. Both modes follow unconditional forwarding blocks to find the merge. Other single queries count as one target. Bitcode uses one SeaHorn small-step export per verification. The count measures CHC targets and can differ from the number of source assertions.
+`verify` prints one line, `SAFE` or `UNKNOWN`. It also prints `Proved queries: N/M` on stderr. Both modes count distinct fixedpoint queries. For a single zero-argument error query, both modes follow unconditional forwarding rules to the first merge. Each incoming rule there gets a separate target with its original rule ID, premises, guards and variable bindings. The original rules remain available to derive every target. Other single queries count as one target. Bitcode uses one SeaHorn small-step export per verification. The count measures CHC targets and can differ from the number of source assertions.
 
-Malformed inputs and tool failures are reported on stderr with a nonzero exit code. Use `--timeout-ms` for the shared time budget and `--qgen` for Spacer's quantifier-generation configuration.
+Malformed inputs and tool failures are reported on stderr with a nonzero exit code. Omit `--timeout-ms` to run without a wall-clock deadline. Use `--timeout-ms` for a shared time budget and `--qgen` for Spacer's quantifier-generation configuration.
 
 Logs go to stderr. In hybrid mode the info log includes the reason for the final verdict. Use `--log-level` or `-l` before or after `verify` to select `error`, `warn` (default), `info`, `debug`, or `trace`. For example, `inductir verify -l info fixtures/counter.smt2` shows verification progress.
 

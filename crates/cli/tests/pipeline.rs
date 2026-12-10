@@ -75,7 +75,11 @@ async fn log_level_controls_stderr_and_preserves_the_verdict() {
         let output = cli().args(args).arg(&input).output().await.unwrap();
         assert_status(&output, "SAFE");
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(stderr.contains("Running Spacer"), show_info, "{stderr}");
+        assert_eq!(
+            stderr.contains("Checking pending queries"),
+            show_info,
+            "{stderr}"
+        );
         assert_eq!(
             stderr.contains("Verification settings"),
             show_debug,
@@ -355,7 +359,14 @@ async fn hybrid_revises_lemmas_with_solver_feedback_within_the_turn_limit() {
                             "loop(Int)",
                             "End of selection.",
                         ],
-                        2 => &["UNKNOWN", "rule-1", "(loop 0)", "2 model turns"],
+                        2 => &[
+                            "UNKNOWN",
+                            "rule-1",
+                            "(loop 0)",
+                            "error: PENDING",
+                            "Continue with UNKNOWN and PENDING targets",
+                            "2 model turns",
+                        ],
                         _ => &["batch is inductive"],
                     };
 
@@ -438,6 +449,16 @@ async fn hybrid_returns_reachability_feedback_and_accepts_finish_unknown() {
             let (_, body) = serve_model(&listener, tool_call(index, name, args)).await;
             let messages = body["messages"].as_array().unwrap();
             let feedback = messages.last().unwrap()["content"].to_string();
+
+            if (1..=3).contains(&index) {
+                for expected in [
+                    "error: REACHABLE_IN_CHC",
+                    "safe: PROVED",
+                    "All targets are settled",
+                ] {
+                    assert!(feedback.contains(expected), "{feedback}");
+                }
+            }
 
             match index {
                 1 | 2 => {

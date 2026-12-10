@@ -43,13 +43,13 @@ impl SolverAnswer {
 }
 
 impl Solver {
-    pub fn new(timeout: Duration, rlimit: u32) -> Self {
+    pub fn new(timeout: impl Into<Option<Duration>>, rlimit: u32) -> Self {
         Self {
             z3: Z3::new(timeout, rlimit),
         }
     }
 
-    pub fn remaining(&self) -> Duration {
+    pub fn remaining(&self) -> Option<Duration> {
         self.z3.remaining()
     }
 
@@ -100,10 +100,13 @@ impl Solver {
         run: Arc<QueryRun>,
         lemmas: &[Interpretation],
         qgen: bool,
-        limit: Duration,
+        limit: impl Into<Option<Duration>>,
     ) -> Result<(VerificationStatus, String)> {
-        tracing::info!("Running Spacer on pending queries");
-        let answer = self.z3.query_pending(run, lemmas, qgen, limit).await;
+        tracing::info!("Checking pending queries");
+        let answer = self
+            .z3
+            .query_pending(Arc::clone(&run), lemmas, qgen, limit)
+            .await;
 
         let answer = match answer {
             Ok(answer) => SolverAnswer::from(answer),
@@ -114,7 +117,7 @@ impl Solver {
             }
         };
 
-        tracing::debug!(?answer, "Spacer finished");
+        tracing::debug!(?answer, lemma_count = lemmas.len(), targets = ?run.outcomes(), "Pending query check finished");
         Ok(answer.reachability_verdict())
     }
 }

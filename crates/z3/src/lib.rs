@@ -12,4 +12,4 @@ mod spacer;
 
 pub use backend::{Answer, Z3};
 pub use horn::describe;
-pub use queries::QueryRun;
+pub use queries::{QueryOutcome, QueryRun};
