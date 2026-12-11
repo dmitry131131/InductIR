@@ -1,0 +1,110 @@
+[
+  {
+    "predicate_id": "main@for.body.preheader.i",
+    "expression": "(and (> arg1 0) (= arg3 0))"
+  },
+  {
+    "predicate_id": "main@for.cond.cleanup.i",
+    "expression": "(and (> arg1 0) (= arg3 0))"
+  },
+  {
+    "predicate_id": "main@if.then.i2",
+    "expression": "(and (> arg1 0) (= arg3 0))"
+  },
+  {
+    "predicate_id": "main@cond.false.i.i",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@cond.end.i.i",
+    "expression": "(and (> arg1 0) (= arg3 0) (= arg7 arg1))"
+  },
+  {
+    "predicate_id": "main@while.cond.i.preheader.i",
+    "expression": "(and (> arg1 0) (= arg5 0) (= arg9 arg1))"
+  },
+  {
+    "predicate_id": "main@while.body.i.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@land.lhs.true10.i.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@NodeBlock.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@LeafBlock1.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@LeafBlock.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@land.lhs.true38.i.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@NodeBlock8.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@LeafBlock6.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@LeafBlock4.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@if.then68.i.i",
+    "expression": "(and (= arg9 0) (= (mod (- arg1 arg6 (- arg7 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@if.end86.i.i",
+    "expression": "(and (= arg12 0) (or (= arg8 (- 3)) (= arg8 (- 1))) (= (mod (- arg1 arg7 (- arg9 arg4)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@while.end.i.i",
+    "expression": "(= (mod (- arg1 (- arg5 arg6)) 2) 0)"
+  },
+  {
+    "predicate_id": "main@Curl_urldecode.exit.i",
+    "expression": "(=> (not arg5) (= (mod (- arg1 arg2) 2) 0))"
+  },
+  {
+    "predicate_id": "main@if.end.i",
+    "expression": "(= (mod (- arg1 arg2) 2) 0)"
+  },
+  {
+    "predicate_id": "main@if.then7.i",
+    "expression": "(= (mod (- arg1 arg2) 2) 0)"
+  },
+  {
+    "predicate_id": "main@curl_easy_unescape.exit",
+    "expression": "(=> (distinct arg3 0) (= (mod (- arg2 (select arg0 arg1)) 2) 0))"
+  },
+  {
+    "predicate_id": "main@for.body.i",
+    "expression": "(and (> arg1 0) (= arg3 0))"
+  },
+  {
+    "predicate_id": "main@if.then.i",
+    "expression": "(= (mod (- arg2 (select arg0 arg1)) 2) 0)"
+  },
+  {
+    "predicate_id": "main@lor.rhs.i",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@verifier.error",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@verifier.error.split",
+    "expression": "false"
+  }
+]

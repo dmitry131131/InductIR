@@ -1,0 +1,109 @@
+{
+  "library": "libb64 1.2",
+  "archive_url": "https://deb.debian.org/debian/pool/main/libb/libb64/libb64_1.2.orig.tar.gz",
+  "source_unit": "libb64-1.2.orig/src/cencode.c",
+  "archive_sha256": "747f942c6ebfc9edb2b1d4a5f45405acf88e027479476a7bcfc2609411d0f49f",
+  "inductir_commit": "4a1755092007dad49636c96d3509c32897d0e292",
+  "toolchain": {
+    "llvm": "14.0.6",
+    "seahorn": "14.0.0-8927801",
+    "z3": "4.15.1"
+  },
+  "claim": "For any byte sequence of length n (0..485) and any split k (0..n), two base64_encode_block calls followed by base64_encode_blockend return a total of 4*ceil(n/3) + floor(n/54) + 1 bytes.",
+  "property_encoding": "The harness chooses n = 54*lines + 3*groups + tail, with 0 <= lines <= 8, 0 <= groups < 18 and 0 <= tail < 3, then checks the exact length with one sassert.",
+  "frontend": "No automatic checks. No extra allocation contracts. No edits to Horn clauses used by baseline or agent.",
+  "fixed_input": {
+    "file": "stream.smt2",
+    "sha256": "f8d1cc98c1923e1d161f658253527a011173eaccf30cdedbd31ca16ce53f51f8",
+    "rules": 72,
+    "queries": 1
+  },
+  "certificate": {
+    "lemmas": "manual-lemmas.json",
+    "origin": "Independent manual construction before the hybrid run; hidden from the discovery run.",
+    "invariant": "For consumed bytes x, emitted bytes y, phases p0,p (0,1,2), and complete groups on the line c0,c (0..17), 54*y = 73*x + 19*(p0-p) + 3*(c0-c).",
+    "checks": "All 72 original rules are inductive and the model interprets the error query as false (73 unsat).",
+    "inductir_replay": "SAFE, (1, 1), 34 lemmas, 0.056 s. The original error query is unreachable",
+    "replay_without_error_interpretations": "UNKNOWN, (0, 1), 31 lemmas, 5.314 s. max. resource limit exceeded"
+  },
+  "positive_control": {
+    "file": "site-n3-cut1.smt2",
+    "change": "Replace the error guard by the successful assertion guard with n=3 and cut=1. All other clauses are identical.",
+    "outcome": "sat"
+  },
+  "native_control": "236682 checks passed, n=0..485, all cuts, two payloads, byte-for-byte reference comparison",
+  "reproduction": {
+    "context": "From this directory inside the pinned InductIR development shell with inductir on PATH. The solver comparison uses the archived stream.smt2 verbatim. Fresh SeaHorn exports may reorder memory arguments.",
+    "raw_bitcode": [
+      "tar -xzf libb64-1.2.tar.gz",
+      "SEA_INCLUDE=\"$(dirname \"$(dirname \"$(command -v sea)\")\")/include\"",
+      "clang -O0 -Xclang -disable-O0-optnone -fno-discard-value-names -emit-llvm -c -I libb64-1.2.orig/include libb64-1.2.orig/src/cencode.c -o cencode.bc",
+      "clang -O0 -Xclang -disable-O0-optnone -fno-discard-value-names -emit-llvm -c -I libb64-1.2.orig/include -I \"$SEA_INCLUDE\" stream.c -o stream.bc",
+      "llvm-link cencode.bc stream.bc -o linked.bc"
+    ],
+    "frontend": [
+      "sea fe -m64 -O0 linked.bc -o normalized.bc",
+      "sea horn --step=small normalized.bc --oll normalized.ll -o regenerated.smt2"
+    ],
+    "manual_proof": "z3 certificate.smt2",
+    "assertion_site": "z3 fp.engine=spacer site-n3-cut1.smt2",
+    "native": [
+      "tar -xzf libb64-1.2.tar.gz",
+      "clang -dynamiclib -O2 -I libb64-1.2.orig/include libb64-1.2.orig/src/cencode.c -o libb64.dylib",
+      "python3 native-reference.py"
+    ]
+  },
+  "agent_discovery": {
+    "mode": "Standard InductIR hybrid CLI, fresh run on the fixed CHC with the specified configuration. No manual lemmas or prior conversations were supplied.",
+    "outcome": "SAFE, 1/1",
+    "accepted_lemma_count": 34,
+    "discovery_wall_seconds": 258.44,
+    "log": "logs/hybrid.log",
+    "formulas": "This CLI logs batch sizes and solver verdicts. The saved formulas in manual-lemmas.json belong to the separate manual proof."
+  },
+  "timing_note": "The four qualifying baseline configurations completed before hybrid started. The uncapped default baseline was an additional comparison and overlapped hybrid. Some measurements overlapped other local solver processes.",
+  "measurements": [
+    {
+      "mode": "baseline",
+      "command": "inductir verify --mode baseline --timeout-ms 300000 --rlimit 100000000 stream.smt2",
+      "outcome": "UNKNOWN",
+      "wall_seconds": 5.09,
+      "log": "logs/baseline.log"
+    },
+    {
+      "mode": "qgen",
+      "command": "inductir verify --mode baseline --qgen --timeout-ms 300000 --rlimit 100000000 stream.smt2",
+      "outcome": "UNKNOWN",
+      "wall_seconds": 18.3,
+      "log": "logs/qgen.log"
+    },
+    {
+      "mode": "global",
+      "command": "z3 fp.engine=spacer fp.spacer.global=true timeout=90000 rlimit=0 stream.smt2",
+      "outcome": "unknown",
+      "wall_seconds": 90.1,
+      "log": "logs/global.log"
+    },
+    {
+      "mode": "noinline",
+      "command": "z3 fp.engine=spacer fp.xform.inline_eager=false fp.xform.inline_linear=false timeout=90000 rlimit=0 stream.smt2",
+      "outcome": "unknown",
+      "wall_seconds": 90.19,
+      "log": "logs/noinline.log"
+    },
+    {
+      "mode": "uncapped",
+      "command": "inductir verify --mode baseline --log-level debug --timeout-ms 300000 --rlimit 0 stream.smt2",
+      "outcome": "UNKNOWN",
+      "wall_seconds": 300.32,
+      "log": "logs/uncapped.log"
+    },
+    {
+      "mode": "hybrid",
+      "command": "inductir verify --mode hybrid --config ../../inductir.toml --log-level debug --timeout-ms 300000 --rlimit 100000000 stream.smt2",
+      "outcome": "SAFE",
+      "wall_seconds": 258.44,
+      "log": "logs/hybrid.log"
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+[
+  {
+    "predicate_id": "curl_easy_unescape@if.then",
+    "expression": "(= arg4 0)"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@cond.false.i",
+    "expression": "(and (= arg8 0) (= arg4 0))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@cond.end.i",
+    "expression": "(and (= arg4 0) (=> (> arg9 0) (= arg6 arg9)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@while.cond.i.preheader",
+    "expression": "(and (= arg6 0) (=> (> arg10 0) (= arg8 arg10)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@while.body.i",
+    "expression": "(and (= arg10 0) (=> (> arg13 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg13)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@land.lhs.true10.i",
+    "expression": "(and (= arg10 0) (=> (> arg14 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg14)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@NodeBlock",
+    "expression": "(and (= arg10 0) (=> (> arg15 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg15)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@LeafBlock1",
+    "expression": "(and (= arg10 0) (=> (> arg15 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg15)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@LeafBlock",
+    "expression": "(and (= arg10 0) (=> (> arg15 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg15)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@land.lhs.true38.i",
+    "expression": "(and (= arg10 0) (=> (> arg15 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg15)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@NodeBlock8",
+    "expression": "(and (= arg10 0) (=> (> arg16 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg16)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@LeafBlock6",
+    "expression": "(and (= arg10 0) (=> (> arg16 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg16)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@LeafBlock4",
+    "expression": "(and (= arg10 0) (=> (> arg16 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg16)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@if.then68.i",
+    "expression": "(and (= arg10 0) (=> (> arg15 0) (>= (+ arg7 (* 3 (- arg8 arg5))) arg15)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@if.end86.i",
+    "expression": "(and (= arg13 0) (>= arg9 (- 3)) (=> (> arg16 0) (>= (+ arg8 (* 3 (- arg10 arg5))) arg16)))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@while.end.i",
+    "expression": "(=> (> arg10 0) (>= (* 3 (- arg6 arg7)) arg10))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@Curl_urldecode.exit",
+    "expression": "(=> (and (> arg10 0) (not arg7)) (>= (* 3 arg3) arg10))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@if.end",
+    "expression": "(=> (> arg9 0) (>= (* 3 arg3) arg9))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@if.then4",
+    "expression": "(=> (> arg9 0) (>= (* 3 arg3) arg9))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@if.then7",
+    "expression": "(and (=> (> arg9 0) (>= (* 3 arg3) arg9)) (< arg3 2147483648))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@cleanup14",
+    "expression": "(=> (and (> arg9 0) (distinct arg6 0) (distinct arg5 0)) (>= (* 3 (select arg4 arg6)) arg9))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape@cleanup14.split",
+    "expression": "(=> (and (> arg9 0) (distinct arg6 0) (distinct arg5 0)) (>= (* 3 (select arg4 arg6)) arg9))"
+  },
+  {
+    "predicate_id": "curl_easy_unescape",
+    "expression": "(=> (and arg0 (not arg1) (not arg2) (> arg9 0) (distinct arg10 0) (distinct arg12 0)) (>= (* 3 (select arg7 arg10)) arg9))"
+  },
+  {
+    "predicate_id": "main@for.body.preheader.i",
+    "expression": "(and (> arg2 0) (> arg1 0) (> arg3 0))"
+  },
+  {
+    "predicate_id": "main@for.cond.cleanup.i",
+    "expression": "(and (> arg2 0) (> arg1 0) (> arg3 0))"
+  },
+  {
+    "predicate_id": "main@for.body.i",
+    "expression": "(and (> arg2 0) (> arg1 0) (> arg3 0))"
+  },
+  {
+    "predicate_id": "main@if.then.i",
+    "expression": "(and (> arg2 0) (> arg1 0) (>= (* 3 (select arg3 arg4)) arg2))"
+  },
+  {
+    "predicate_id": "main@if.then10.i",
+    "expression": "(>= (* 9 (select arg0 arg1)) arg2)"
+  },
+  {
+    "predicate_id": "main@lor.rhs.i",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@verifier.error",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@verifier.error.split",
+    "expression": "false"
+  }
+]

@@ -1,0 +1,11 @@
+2026-12-10T10:52:28.613234Z  INFO inductir::commands: Starting verification input=unescape.smt2 mode=Baseline
+2026-12-10T10:52:28.613305Z DEBUG inductir::commands: Verification settings timeout_ms=300000 rlimit=100000000 qgen=true raw=false entry=None checks=Checks { null_check: false, bounds_check: false }
+2026-12-10T10:52:28.613405Z DEBUG inductir::verify: Loading fixedpoint SMT-LIB
+2026-12-10T10:52:28.616106Z  INFO inductir_verifier::solver: Checking pending queries
+2026-12-10T10:53:00.065403Z DEBUG inductir_verifier::solver: Pending query check finished answer=Unknown("max. resource limit exceeded") lemma_count=0 targets={"main@verifier.error.split": Unknown("max. resource limit exceeded")}
+2026-12-10T10:53:00.065477Z  INFO inductir::commands: Verification finished status=UNKNOWN
+Proved queries: 0/1
+UNKNOWN
+real 31.47
+user 31.33
+sys 0.09

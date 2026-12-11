@@ -1,0 +1,199 @@
+{
+  "source": {
+    "library": "libcurl",
+    "version": "8.14.1",
+    "url": "https://curl.se/download/curl-8.14.1.tar.xz",
+    "archive_sha256": "f4619a1e2474c4bbfedc88a7c2191209c8334b48fa1f4e53fd584cc12e9120dd",
+    "units": [
+      "lib/escape.c",
+      "lib/easy.c",
+      "lib/curlx/warnless.c",
+      "lib/curlx/strparse.c"
+    ]
+  },
+  "inductir_commit": "4a1755092007dad49636c96d3509c32897d0e292",
+  "llvm": "14.0.6",
+  "seahorn": "14.0.0-8927801",
+  "z3": "4.15.1",
+  "fixed_input": {
+    "file": "unescape.smt2",
+    "sha256": "088123ed594549227ad624208b86d0388916539a9339c19d98b75035716df3c7",
+    "rules": 60,
+    "relations": 35,
+    "query": "main@verifier.error.split",
+    "target_count": 1,
+    "input_bytes": [
+      1,
+      512
+    ]
+  },
+  "property": "On two successful calls where the first returned byte length is passed to the second, 9 * final_length >= input_length.",
+  "screening": {
+    "file": "parity/unescape.smt2",
+    "sha256": "506f0290c4cf3586547fb3ebd125611eff16e78899cbc517291fcb30e94e4457",
+    "claim": "One call preserves length parity.",
+    "measurements": [
+      {
+        "profile": "baseline",
+        "label": "InductIR baseline",
+        "command": "../../../target/debug/inductir verify --mode baseline --log-level debug --timeout-ms 300000 --rlimit 100000000 unescape.smt2",
+        "timeout_seconds": 300,
+        "rlimit": 100000000,
+        "verdict": "UNKNOWN",
+        "wall_seconds": 15.39,
+        "log": "parity/logs/baseline.log"
+      },
+      {
+        "profile": "qgen",
+        "label": "InductIR baseline, qgen",
+        "command": "../../../target/debug/inductir verify --mode baseline --qgen --log-level debug --timeout-ms 300000 --rlimit 100000000 unescape.smt2",
+        "timeout_seconds": 300,
+        "rlimit": 100000000,
+        "verdict": "SAFE",
+        "wall_seconds": 0.07,
+        "log": "parity/logs/qgen.log"
+      },
+      {
+        "profile": "noinline",
+        "label": "Standalone Spacer, eager and linear inlining disabled",
+        "command": "z3 -st fp.engine=spacer fp.xform.inline_eager=false fp.xform.inline_linear=false timeout=120000 rlimit=0 unescape.smt2",
+        "timeout_seconds": 120,
+        "rlimit": 0,
+        "verdict": "unknown",
+        "wall_seconds": 5.57,
+        "log": "parity/logs/noinline.log"
+      },
+      {
+        "profile": "default",
+        "label": "Standalone Spacer, default",
+        "command": "z3 -st fp.engine=spacer timeout=300000 rlimit=0 unescape.smt2",
+        "timeout_seconds": 300,
+        "rlimit": 0,
+        "verdict": "unknown",
+        "wall_seconds": 300.32,
+        "log": "parity/logs/default.log"
+      },
+      {
+        "profile": "global",
+        "label": "Standalone Spacer, global guidance",
+        "command": "z3 -st fp.engine=spacer fp.spacer.global=true timeout=120000 rlimit=0 unescape.smt2",
+        "timeout_seconds": 120,
+        "rlimit": 0,
+        "verdict": "unknown",
+        "wall_seconds": 120.2,
+        "log": "parity/logs/global.log"
+      },
+      {
+        "profile": "arrays",
+        "label": "Standalone Spacer, array rewriting and blasting",
+        "command": "z3 -st fp.engine=spacer fp.xform.transform_arrays=true fp.xform.array_blast=true timeout=75000 rlimit=0 unescape.smt2",
+        "timeout_seconds": 75,
+        "rlimit": 0,
+        "verdict": "unknown",
+        "wall_seconds": 75.17,
+        "log": "parity/logs/arrays.log"
+      }
+    ]
+  },
+  "measurements": [
+    {
+      "profile": "baseline",
+      "label": "InductIR baseline",
+      "command": "../../target/debug/inductir verify --mode baseline --log-level debug --timeout-ms 300000 --rlimit 100000000 unescape.smt2",
+      "timeout_seconds": 300,
+      "rlimit": 100000000,
+      "verdict": "UNKNOWN",
+      "wall_seconds": 26.2,
+      "log": "logs/baseline.log"
+    },
+    {
+      "profile": "qgen",
+      "label": "InductIR baseline, qgen",
+      "command": "../../target/debug/inductir verify --mode baseline --qgen --log-level debug --timeout-ms 300000 --rlimit 100000000 unescape.smt2",
+      "timeout_seconds": 300,
+      "rlimit": 100000000,
+      "verdict": "UNKNOWN",
+      "wall_seconds": 31.47,
+      "log": "logs/qgen.log"
+    },
+    {
+      "profile": "noinline",
+      "label": "Standalone Spacer, eager and linear inlining disabled",
+      "command": "z3 -st fp.engine=spacer fp.xform.inline_eager=false fp.xform.inline_linear=false timeout=120000 rlimit=0 unescape.smt2",
+      "timeout_seconds": 120,
+      "rlimit": 0,
+      "verdict": "unknown",
+      "wall_seconds": 120.03,
+      "log": "logs/noinline.log"
+    },
+    {
+      "profile": "global",
+      "label": "Standalone Spacer, global guidance",
+      "command": "z3 -st fp.engine=spacer fp.spacer.global=true timeout=75000 rlimit=0 unescape.smt2",
+      "timeout_seconds": 75,
+      "rlimit": 0,
+      "verdict": "unknown",
+      "wall_seconds": 75.02,
+      "log": "logs/global.log"
+    },
+    {
+      "profile": "default",
+      "label": "Standalone Spacer, default",
+      "command": "z3 -st fp.engine=spacer timeout=300000 rlimit=0 unescape.smt2",
+      "timeout_seconds": 300,
+      "rlimit": 0,
+      "verdict": "unknown",
+      "wall_seconds": 300.21,
+      "log": "logs/default.log"
+    },
+    {
+      "profile": "direct-qgen",
+      "label": "Standalone Spacer, InductIR qgen settings",
+      "command": "z3 -st fp.engine=spacer fp.spacer.q3.use_qgen=true fp.spacer.ground_pobs=false fp.spacer.mbqi=false fp.spacer.use_euf_gen=true timeout=300000 rlimit=0 unescape.smt2",
+      "timeout_seconds": 300,
+      "rlimit": 0,
+      "verdict": "unknown",
+      "wall_seconds": 300.4,
+      "log": "logs/direct-qgen.log"
+    },
+    {
+      "profile": "hybrid",
+      "label": "InductIR hybrid",
+      "command": "../../target/debug/inductir verify --mode hybrid --config ../../inductir.toml --log-level debug --timeout-ms 300000 --rlimit 100000000 unescape.smt2",
+      "timeout_seconds": 300,
+      "rlimit": 100000000,
+      "verdict": "SAFE",
+      "wall_seconds": 171.0,
+      "log": "logs/hybrid.log"
+    }
+  ],
+  "timing": "Some runs overlapped. All baselines used empty lemma batches. The two resource-capped baselines and the direct global and no-inlining runs completed before hybrid started.",
+  "manual": {
+    "file": "manual-lemmas.json",
+    "count": 31,
+    "proof": "certificate.smt2",
+    "checks": 61,
+    "inductir_replay": "logs/manual-replay.log",
+    "origin": "Independently constructed and validated before the hybrid run."
+  },
+  "controls": {
+    "native": "logs/native.log",
+    "unrestricted_one_byte_control": "logs/site-1-to-1.log",
+    "tight_control": "logs/site-9-to-1.log",
+    "tight_control_bmc": "logs/site-9-to-1-bmc.log",
+    "explicit_tight_derivation": "logs/tight-witness.log"
+  },
+  "agent": {
+    "accepted_lemma_count": 31,
+    "wall_seconds": 171.0,
+    "count": "1/1",
+    "input": "Fixed CHC only, fresh run, no manual hints or certificates.",
+    "candidate_batches": [
+      0,
+      28,
+      31
+    ],
+    "formulas": "Standard CLI logged counts and verdicts. The available formulas are from the independent manual certificate."
+  },
+  "positive_control_detail": "The 9-to-1 query returned unknown with unguided Spacer (60 s) and BMC (30 s). The separate explicit derivation for the same control and the concrete bytes %25%34%31 is satisfiable."
+}

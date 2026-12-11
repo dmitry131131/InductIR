@@ -1,0 +1,17 @@
+2026-12-10T10:55:04.375466Z  INFO inductir::commands: Starting verification input=/private/tmp/inductir-curl.ZHxWJ7/double/unescape.smt2 mode=Hybrid
+2026-12-10T10:55:04.375524Z DEBUG inductir::commands: Verification settings timeout_ms=300000 rlimit=100000000 qgen=false raw=false entry=None checks=Checks { null_check: false, bounds_check: false }
+2026-12-10T10:55:04.375540Z DEBUG inductir::commands: Loading agent configuration path=inductir.toml
+2026-12-10T10:55:04.384887Z DEBUG inductir::verify: Loading fixedpoint SMT-LIB
+2026-12-10T10:55:08.306213Z  INFO inductir_verifier::solver: Checking pending queries
+2026-12-10T10:55:33.547499Z DEBUG inductir_verifier::solver: Pending query check finished answer=Unknown("max. resource limit exceeded") lemma_count=0 targets={"main@verifier.error.split": Unknown("max. resource limit exceeded")}
+2026-12-10T10:57:01.972363Z  INFO inductir_verifier::solver: Checking pending queries
+2026-12-10T10:57:28.707668Z DEBUG inductir_verifier::solver: Pending query check finished answer=Unknown("max. resource limit exceeded") lemma_count=28 targets={"main@verifier.error.split": Unknown("max. resource limit exceeded")}
+2026-12-10T10:57:55.306001Z  INFO inductir_verifier::solver: Checking pending queries
+2026-12-10T10:57:55.357587Z DEBUG inductir_verifier::solver: Pending query check finished answer=Unsat lemma_count=31 targets={"main@verifier.error.split": Proved}
+2026-12-10T10:57:55.358034Z  INFO inductir::verify: Agent verification finished status=SAFE reason=All queries proved unreachable
+2026-12-10T10:57:55.358049Z  INFO inductir::commands: Verification finished status=SAFE
+Proved queries: 1/1
+SAFE
+real 171.00
+user 51.52
+sys 0.59

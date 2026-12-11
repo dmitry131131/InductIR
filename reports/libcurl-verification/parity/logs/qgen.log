@@ -1,0 +1,11 @@
+2026-12-10T10:51:21.625947Z  INFO inductir::commands: Starting verification input=unescape.smt2 mode=Baseline
+2026-12-10T10:51:21.626278Z DEBUG inductir::commands: Verification settings timeout_ms=300000 rlimit=100000000 qgen=true raw=false entry=None checks=Checks { null_check: false, bounds_check: false }
+2026-12-10T10:51:21.627479Z DEBUG inductir::verify: Loading fixedpoint SMT-LIB
+2026-12-10T10:51:21.630931Z  INFO inductir_verifier::solver: Checking pending queries
+2026-12-10T10:51:21.671175Z DEBUG inductir_verifier::solver: Pending query check finished answer=Unsat lemma_count=0 targets={"main@verifier.error.split": Proved}
+2026-12-10T10:51:21.671211Z  INFO inductir::commands: Verification finished status=SAFE
+Proved queries: 1/1
+SAFE
+real 0.07
+user 0.03
+sys 0.01

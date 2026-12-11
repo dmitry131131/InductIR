@@ -1,0 +1,86 @@
+(error "query failed: canceled")
+unknown
+(:SPACER-expand-pob-undef             94
+ :SPACER-inductive-gen                30
+ :SPACER-inductive-gen-weaken-fail    46
+ :SPACER-inductive-gen-weaken-success 9
+ :SPACER-max-depth                    5
+ :SPACER-max-query-lvl                5
+ :SPACER-num-active-lemmas            20
+ :SPACER-num-invariants               2
+ :SPACER-num-is_invariant             29
+ :SPACER-num-lemmas                   40
+ :SPACER-num-pobs                     63
+ :SPACER-num-propagations             4
+ :SPACER-num-queries                  31210
+ :SPACER-num-reach-queries            26
+ :SPACER-num-reuse-reach-facts        26
+ :added-eqs                           16598089
+ :arith-assert-diseq                  2673568
+ :arith-assert-lower                  11151125
+ :arith-assert-upper                  10683588
+ :arith-assume-eqs                    105433
+ :arith-bound-prop                    64930
+ :arith-branch-var                    2293
+ :arith-conflicts                     31536
+ :arith-eq-adapter                    3007845
+ :arith-fixed-eqs                     3325124
+ :arith-gcd-conflicts                 36
+ :arith-gcd-tests                     29245
+ :arith-gomory-cuts                   406
+ :arith-ineq-splits                   2293
+ :arith-num-rows                      569
+ :arith-offset-eqs                    2995666
+ :arith-patches                       2781
+ :arith-patches_succ                  54
+ :arith-pivots                        1686923
+ :arith-row-summations                15954115
+ :arith-tableau-max-columns           1115
+ :arith-tableau-max-rows              569
+ :array-ax1                           62371
+ :array-ax2                           1154
+ :array-def-store                     753905
+ :array-exp-ax2                       868743
+ :array-ext-ax                        22
+ :conflicts                           654835
+ :decisions                           8065557
+ :del-clause                          2233146
+ :final-checks                        606545
+ :interface-eqs                       105433
+ :iuc_solver.num_proxies              175
+ :max-memory                          41.23
+ :memory                              41.01
+ :minimized-lits                      178
+ :mk-bool-var                         6792726
+ :mk-clause                           1740701
+ :num-allocs                          35055300485557.00
+ :num-checks                          530089
+ :pool_solver.checks                  280612
+ :pool_solver.checks.sat              62284
+ :pool_solver.checks.undef            31375
+ :propagations                        37328498
+ :rlimit-count                        369101386
+ :time                                75.01
+ :time.iuc_solver.get_iuc             0.00
+ :time.pool_solver.proof              0.00
+ :time.pool_solver.smt.total          27.75
+ :time.pool_solver.smt.total.sat      16.86
+ :time.pool_solver.smt.total.undef    1.56
+ :time.spacer.init_rules              0.00
+ :time.spacer.mbp                     24.51
+ :time.spacer.solve                   75.00
+ :time.spacer.solve.propagate         0.01
+ :time.spacer.solve.pt.must_reachable 8.70
+ :time.spacer.solve.reach             74.99
+ :time.spacer.solve.reach.children    28.47
+ :time.spacer.solve.reach.gen.ind     0.01
+ :time.spacer.solve.reach.is-reach    16.32)
+(:max-memory   41.23
+ :memory       41.01
+ :num-allocs   35055300485557.00
+ :rlimit-count 369101386
+ :time         75.01
+ :total-time   74.90)
+real 75.02
+user 74.69
+sys 0.21

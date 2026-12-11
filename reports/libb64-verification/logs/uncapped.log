@@ -1,0 +1,11 @@
+2026-12-10T10:12:36.174760Z  INFO inductir::commands: Starting verification input=/private/tmp/inductir-libb64.v08R8G/final/stream.smt2 mode=Baseline
+2026-12-10T10:12:36.174824Z DEBUG inductir::commands: Verification settings timeout_ms=300000 rlimit=0 qgen=false raw=false entry=None checks=Checks { null_check: false, bounds_check: false }
+2026-12-10T10:12:36.174960Z DEBUG inductir::verify: Loading fixedpoint SMT-LIB
+2026-12-10T10:12:36.178278Z  INFO inductir_verifier::solver: Checking pending queries
+2026-12-10T10:17:36.177080Z DEBUG inductir_verifier::solver: Pending query check finished answer=Unknown("Wall-clock budget exhausted") lemma_count=0 targets={"main@verifier.error.split": Pending}
+2026-12-10T10:17:36.177153Z  INFO inductir::commands: Verification finished status=UNKNOWN
+Proved queries: 0/1
+UNKNOWN
+real 300.32
+user 297.81
+sys 2.02

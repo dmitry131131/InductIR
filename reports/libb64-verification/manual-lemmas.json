@@ -1,0 +1,138 @@
+[
+  {
+    "predicate_id": "base64_init_encodestate@entry.split",
+    "expression": "(and (= (select arg2 arg3) 0) (= (select arg2 (+ arg3 8)) 0))"
+  },
+  {
+    "predicate_id": "base64_init_encodestate",
+    "expression": "(=> (and arg0 (not arg1) (not arg2)) (and (= (select arg5 arg6) 0) (= (select arg5 (+ arg6 8)) 0)))"
+  },
+  {
+    "predicate_id": "base64_encode_block@NodeBlock",
+    "expression": "(and (= arg8 (select arg4 arg5)) (= arg7 (+ arg9 arg11)) (>= arg8 1))"
+  },
+  {
+    "predicate_id": "base64_encode_block@NodeBlock3",
+    "expression": "(and (= arg8 (select arg4 arg5)) (= arg7 (+ arg9 arg11)) (>= arg8 1))"
+  },
+  {
+    "predicate_id": "base64_encode_block@LeafBlock1",
+    "expression": "(and (= arg8 (select arg4 arg5)) (= arg7 (+ arg9 arg11)) (>= arg8 2))"
+  },
+  {
+    "predicate_id": "base64_encode_block@LeafBlock",
+    "expression": "(and (= arg8 (select arg4 arg5)) (= arg7 (+ arg9 arg11)) (< arg8 1))"
+  },
+  {
+    "predicate_id": "base64_encode_block@sw.bb",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg12 (+ arg13 arg14)) (<= 0 (select arg6 (+ arg5 8)) 17) (= (* 54 (- arg8 arg9)) (+ (* 73 (- arg11 arg13)) (* 3 (- (select arg4 (+ arg5 8)) (select arg6 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 0))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.then",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and true (<= 0 (select arg6 (+ arg5 8)) 17) (= (* 54 (- arg8 arg9)) (+ (* 73 arg12) (* 3 (- (select arg4 (+ arg5 8)) (select arg6 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 0))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.end",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg11 (+ arg12 arg13)) (<= 0 (select arg6 (+ arg5 8)) 17) (= (* 54 (- arg7 arg8)) (+ (* 73 (- arg10 arg12)) (* 3 (- (select arg4 (+ arg5 8)) (select arg6 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 0))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@sw.bb10",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg11 (+ arg13 arg14)) (<= 0 (select arg7 (+ arg5 8)) 17) (= (* 54 (- arg9 arg6)) (+ (* 73 (- arg12 arg13)) (* 3 (- (select arg4 (+ arg5 8)) (select arg7 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 1))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.then13",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and true (<= 0 (select arg7 (+ arg5 8)) 17) (= (* 54 (- arg9 arg6)) (+ (* 73 arg12) (* 3 (- (select arg4 (+ arg5 8)) (select arg7 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 1))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.end20",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg11 (+ arg13 arg14)) (<= 0 (select arg7 (+ arg5 8)) 17) (= (* 54 (- arg9 arg6)) (+ (* 73 (- arg12 arg13)) (* 3 (- (select arg4 (+ arg5 8)) (select arg7 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 1))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@sw.bb33",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg12 (+ arg13 arg14)) (<= 0 (select arg7 (+ arg5 8)) 17) (= (* 54 (- arg9 arg6)) (+ (* 73 (- arg11 arg13)) (* 3 (- (select arg4 (+ arg5 8)) (select arg7 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 2))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.then36",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and true (<= 0 (select arg7 (+ arg5 8)) 17) (= (* 54 (- arg9 arg6)) (+ (* 73 arg12) (* 3 (- (select arg4 (+ arg5 8)) (select arg7 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 2))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.end43",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg12 (+ arg13 arg14)) (<= 0 (select arg7 (+ arg5 8)) 17) (= (* 54 (- arg9 arg6)) (+ (* 73 (- arg11 arg13)) (* 3 (- (select arg4 (+ arg5 8)) (select arg7 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 2))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.then62",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg13 (+ arg14 arg15)) (and (= (select arg12 (+ arg5 8)) 18) (= arg11 (+ arg7 2))) (= (* 54 (- arg11 arg6)) (+ (* 73 (- arg8 arg14)) (* 3 (- (select arg4 (+ arg5 8)) (select arg12 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 0))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@if.end65",
+    "expression": "(=> (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)) (and (= arg12 (+ arg13 arg14)) (<= 0 (select arg8 (+ arg5 8)) 17) (= (* 54 (- arg10 arg6)) (+ (* 73 (- arg9 arg13)) (* 3 (- (select arg4 (+ arg5 8)) (select arg8 (+ arg5 8)))) (* 19 (- (select arg4 arg5) 0))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@NewDefault",
+    "expression": "(not (and (<= 0 (select arg4 arg5) 2) (<= 0 (select arg4 (+ arg5 8)) 17)))"
+  },
+  {
+    "predicate_id": "base64_encode_block@return",
+    "expression": "(=> (and (<= 0 (select arg5 arg8) 2) (<= 0 (select arg5 (+ arg8 8)) 17)) (and (and (<= 0 (select arg6 arg8) 2) (<= 0 (select arg6 (+ arg8 8)) 17)) (= (* 54 arg7) (+ (* 73 arg11) (* 3 (- (select arg5 (+ arg8 8)) (select arg6 (+ arg8 8)))) (* 19 (- (select arg5 arg8) (select arg6 arg8)))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block@return.split",
+    "expression": "(=> (and (<= 0 (select arg5 arg8) 2) (<= 0 (select arg5 (+ arg8 8)) 17)) (and (and (<= 0 (select arg6 arg8) 2) (<= 0 (select arg6 (+ arg8 8)) 17)) (= (* 54 arg7) (+ (* 73 arg11) (* 3 (- (select arg5 (+ arg8 8)) (select arg6 (+ arg8 8)))) (* 19 (- (select arg5 arg8) (select arg6 arg8)))))))"
+  },
+  {
+    "predicate_id": "base64_encode_block",
+    "expression": "(=> (and arg0 (not arg1) (not arg2)) (=> (and (<= 0 (select arg8 arg13) 2) (<= 0 (select arg8 (+ arg13 8)) 17)) (and (and (<= 0 (select arg9 arg13) 2) (<= 0 (select arg9 (+ arg13 8)) 17)) (= (* 54 arg15) (+ (* 73 arg11) (* 3 (- (select arg8 (+ arg13 8)) (select arg9 (+ arg13 8)))) (* 19 (- (select arg8 arg13) (select arg9 arg13))))))))"
+  },
+  {
+    "predicate_id": "base64_encode_blockend@LeafBlock1",
+    "expression": "(and (= arg6 (select arg3 arg5)) (>= arg6 2))"
+  },
+  {
+    "predicate_id": "base64_encode_blockend@LeafBlock",
+    "expression": "(and (= arg6 (select arg3 arg5)) (< arg6 2))"
+  },
+  {
+    "predicate_id": "base64_encode_blockend@sw.bb",
+    "expression": "(= (select arg3 arg5) 1)"
+  },
+  {
+    "predicate_id": "base64_encode_blockend@sw.bb3",
+    "expression": "(= (select arg3 arg5) 2)"
+  },
+  {
+    "predicate_id": "base64_encode_blockend@sw.epilog",
+    "expression": "(= (- arg4 arg6) (ite (= (select arg3 arg7) 1) 3 (ite (= (select arg3 arg7) 2) 2 0)))"
+  },
+  {
+    "predicate_id": "base64_encode_blockend@sw.epilog.split",
+    "expression": "(= arg5 (+ 1 (ite (= (select arg4 arg7) 1) 3 (ite (= (select arg4 arg7) 2) 2 0))))"
+  },
+  {
+    "predicate_id": "base64_encode_blockend",
+    "expression": "(=> (and arg0 (not arg1) (not arg2)) (= arg11 (+ 1 (ite (= (select arg6 arg9) 1) 3 (ite (= (select arg6 arg9) 2) 2 0)))))"
+  },
+  {
+    "predicate_id": "main@for.cond.i",
+    "expression": "(and (= arg10 (+ (* 54 arg11) (* 3 arg12) arg13)) (<= 0 arg12 17) (<= 0 arg13 2))"
+  },
+  {
+    "predicate_id": "main@for.body.i",
+    "expression": "(and (= arg10 (+ (* 54 arg11) (* 3 arg12) arg13)) (<= 0 arg12 17) (<= 0 arg13 2))"
+  },
+  {
+    "predicate_id": "main@for.end.i",
+    "expression": "(and (= arg9 (+ (* 54 arg10) (* 3 arg11) arg12)) (<= 0 arg11 17) (<= 0 arg12 2))"
+  },
+  {
+    "predicate_id": "main@lor.rhs.i",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@verifier.error",
+    "expression": "false"
+  },
+  {
+    "predicate_id": "main@verifier.error.split",
+    "expression": "false"
+  }
+]
